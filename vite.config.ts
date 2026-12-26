@@ -6,6 +6,9 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    // GitHub Pages hosts this project under /nuaho/, while local Vite
+    // development and preview use the root path.
+    base: process.env.GITHUB_ACTIONS === 'true' ? '/nuaho/' : '/',
     plugins: [
       react(),
       tailwindcss(),

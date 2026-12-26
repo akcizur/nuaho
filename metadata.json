@@ -1,8 +1,5 @@
 {
-  "name": "Remix Remix Movement Animset Clone",
-  "description": "Interaktivní 3D sandbox a generátor Unity balíčku pro humanoidní root-motion lokomoci v čistém C# bez závislosti na PlayMakeru. improce implemented free assets\n",
-  "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
+  "name": "NUAHO — Movement Animset Studio",
+  "description": "Interaktivní 3D studio pro humanoidní lokomoci, animace, nastavení kamery a export samostatného Unity balíčku.",
+  "requestFramePermissions": []
 }
