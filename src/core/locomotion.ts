@@ -24,8 +24,6 @@ export const COURSE = {
   doorWall: { x: 6.5, z: -2.2, width: 3.0, openingHalfWidth: 0.78 },
 } as const;
 
-export const ISOMETRIC_ELEVATION = Math.atan(1 / Math.sqrt(2)); // True isometric ~35.264°
-
 export const ISOMETRIC_ANGLES = [
   { index: 0, label: '45°', compass: 'JV', yawRad: Math.PI * 0.25 },
   { index: 1, label: '135°', compass: 'SV', yawRad: Math.PI * 0.75 },
@@ -476,6 +474,7 @@ export function triggerInteractable(
       break;
     case 'door':
       item.active = !item.active;
+      emitEvent(state, 'DoorLatch', 'Open Door');
       emitEvent(state, item.active ? 'DoorSwingOpen' : 'DoorSwingClose', 'Open Door');
       transitionToState(state, 'Interact', 'open_door', 0.1);
       break;
@@ -491,6 +490,8 @@ export function triggerInteractable(
       break;
     case 'ledge':
       state.pendingClimbMount = true;
+      state.isGrounded = false;
+      state.vy = 0;
       emitEvent(state, 'LedgeGrab', 'Climb Ledge');
       transitionToState(state, 'ClimbLedge', 'climb_ledge', 0.1);
       break;
@@ -580,13 +581,20 @@ export function stepLocomotion(
   state.dummyHitVel += (-springK * state.dummyHitTilt - springDamp * state.dummyHitVel) * dt;
   state.dummyHitTilt += state.dummyHitVel * dt;
 
-  // Handle Crouch toggle
-  if (input.crouchToggle && state.activeState !== 'Death' && state.activeState !== 'Knockdown') {
+  // Handle Crouch toggle only in valid locomotion/air states
+  const canToggleCrouch =
+    state.activeState === 'Locomotion' ||
+    state.activeState === 'CrouchBlend' ||
+    state.activeState === 'Land' ||
+    state.activeState === 'Jump' ||
+    state.activeState === 'Fall';
+  if (input.crouchToggle && canToggleCrouch) {
     state.isCrouching = !state.isCrouching;
   }
 
   // Handle Block held
   if (input.blockHeld && state.isGrounded && (state.activeState === 'Locomotion' || state.activeState === 'CrouchBlend')) {
+    emitEvent(state, 'BlockGuardUp', 'Block');
     transitionToState(state, 'Block', 'block', 0.1);
   } else if (!input.blockHeld && state.activeState === 'Block') {
     transitionToState(state, state.isCrouching ? 'CrouchBlend' : 'Locomotion', state.isCrouching ? 'crouch_idle' : 'idle', 0.12);
@@ -625,13 +633,8 @@ export function stepLocomotion(
     state.isGrounded &&
     (state.activeState === 'Locomotion' || state.activeState === 'CrouchBlend');
 
-  if (input.interactPressed && canAction) {
-    if (nearest) {
-      triggerInteractable(state, nearest.id, config);
-    } else {
-      emitEvent(state, 'InteractEmpty', 'InteractionSystem');
-      transitionToState(state, 'Interact', 'push_button', 0.1);
-    }
+  if (input.interactPressed && canAction && nearest) {
+    triggerInteractable(state, nearest.id, config);
   }
 
   // Trigger Attack (F or click)
@@ -640,6 +643,11 @@ export function stepLocomotion(
     state.attackVariant += 1;
     state.hitCount += 1;
     if (nearest?.kind === 'combat') {
+      const dx = nearest.x - state.x;
+      const dz = nearest.z - state.z;
+      if (Math.hypot(dx, dz) > 0.05) {
+        state.yaw = Math.atan2(-dx, -dz);
+      }
       state.dummyHitVel = 6.5;
       state.hitstopTimer = 0.045;
       state.cameraTrauma = Math.min(1, state.cameraTrauma + 0.42);
@@ -651,6 +659,16 @@ export function stepLocomotion(
     }
     emitEvent(state, clipId === 'punch_l' ? 'PunchHit_L' : 'PunchHit_R', clipId === 'punch_l' ? 'Fist Punch L' : 'Fist Punch R');
     transitionToState(state, 'Attack', clipId, 0.08);
+  }
+
+  // Smoothly interpolate character elevation upward during ClimbLedge so there is no snap teleport
+  if (state.activeState === 'ClimbLedge' && state.pendingClimbMount) {
+    const climbP = clamp(state.stateTime / Math.max(0.2, state.activeClipDuration), 0, 1);
+    const smooth = climbP * climbP * (3 - 2 * climbP);
+    state.y = smooth * COURSE.platform.topY;
+    state.z = damp(state.z, COURSE.platform.zMax - 0.72, 4.5, dt);
+    state.x = damp(state.x, clamp(state.x, -0.75, 0.75), 6.0, dt);
+    state.vy = 0;
   }
 
   // One-shot state completion (Exit Time transitions back to Locomotion)
@@ -666,12 +684,15 @@ export function stepLocomotion(
   ) {
     if (state.activeState === 'ClimbLedge' && state.pendingClimbMount) {
       state.pendingClimbMount = false;
-      state.x = 0;
-      state.z = -6.75;
+      state.x = clamp(state.x, -0.75, 0.75);
+      state.z = COURSE.platform.zMax - 0.75;
       state.y = COURSE.platform.topY;
       state.groundHeight = COURSE.platform.topY;
       state.surfaceName = 'Zvednutá plošina';
+      state.isGrounded = true;
       emitEvent(state, 'LedgeMount', 'Climb Ledge');
+    } else if (state.activeState === 'Slide') {
+      emitEvent(state, 'SlideEnd', 'Slide');
     }
     const nextState = state.isCrouching ? 'CrouchBlend' : 'Locomotion';
     const nextClip = state.isCrouching ? 'crouch_idle' : 'idle';
@@ -684,12 +705,13 @@ export function stepLocomotion(
     emitEvent(state, 'GetUpBalance', 'Get Up');
   }
 
-  // Movement lock during one-shot combat/interact/knockdown clips
+  // Movement lock during one-shot combat/interact/slide/knockdown clips
   const movementLocked =
     state.activeState === 'Interact' ||
     state.activeState === 'Attack' ||
     state.activeState === 'Block' ||
     state.activeState === 'HitReact' ||
+    state.activeState === 'Slide' ||
     state.activeState === 'Knockdown' ||
     state.activeState === 'GetUp' ||
     state.activeState === 'ClimbLedge';
@@ -771,7 +793,8 @@ export function stepLocomotion(
 
   // Horizontal displacement: Root Motion adds subtle organic stride velocity oscillation
   const strideCadence = state.isCrouching ? 1.1 : running ? 2.15 : 1.45;
-  if (moving && state.isGrounded) {
+  const inWalkState = state.activeState === 'Locomotion' || state.activeState === 'CrouchBlend';
+  if (moving && state.isGrounded && inWalkState) {
     state.cyclePhase = (state.cyclePhase + dt * strideCadence) % 1;
     const footIdx = state.cyclePhase < 0.5 ? 0 : 1;
     if (footIdx !== state.lastFootstepIndex) {
@@ -838,8 +861,13 @@ export function stepLocomotion(
   const heightAboveGround = state.y - state.groundHeight;
   const wasGrounded = state.isGrounded;
 
-  // Jump (Space) with coyote time + input buffering
-  const canJump = (state.isGrounded || state.coyoteTimer > 0) && state.activeState !== 'Interact' && state.activeState !== 'Jump';
+  // Jump (Space) with coyote time + input buffering (never interrupt ClimbLedge/Knockdown/Interact/Attack/Block)
+  const canJump =
+    (state.isGrounded || state.coyoteTimer > 0) &&
+    (state.activeState === 'Locomotion' ||
+      state.activeState === 'CrouchBlend' ||
+      state.activeState === 'Land' ||
+      state.activeState === 'Slide');
   if (state.jumpBufferTimer > 0 && canJump) {
     state.vy = Math.sqrt(Math.max(0.1, config.jumpHeight) * -2 * config.gravity);
     state.isGrounded = false;
@@ -847,12 +875,14 @@ export function stepLocomotion(
     state.jumpBufferTimer = 0;
     transitionToState(state, 'Jump', 'jump_start', 0.08);
     emitEvent(state, 'JumpTakeoff', 'Jump Start');
-  } else {
+  } else if (state.activeState !== 'ClimbLedge') {
     state.isGrounded = heightAboveGround <= Math.max(0.08, config.rayLength * 0.4) && state.vy <= 0.1;
   }
 
-  // Gravity handling (mirrors MovementController.HandleGravity)
-  if (state.isGrounded && state.vy < 0) {
+  // Gravity handling (paused while climbing a ledge)
+  if (state.activeState === 'ClimbLedge') {
+    state.vy = 0;
+  } else if (state.isGrounded && state.vy < 0) {
     state.vy = -2.0;
     state.y = state.groundHeight;
   } else {

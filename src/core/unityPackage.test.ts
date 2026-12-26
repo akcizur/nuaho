@@ -18,6 +18,9 @@ test('generateUnityPackageFiles creates all expected runtime, editor, and metada
   assert.ok(paths.includes('Runtime/Animator/HumanoidLocomotion.yaml'));
   assert.ok(paths.includes('package.json'));
   assert.ok(paths.includes('Documentation/README.md'));
+  assert.ok(paths.includes('Runtime/Scripts/CameraTransitionController.cs'));
+  assert.ok(paths.includes('Runtime/Scripts/UrpMotionBlurAdapter.cs'));
+  assert.ok(paths.includes('Tests/Editor/CameraTransitionTests.cs'));
 });
 
 test('generateUnityPackageFiles injects custom config values into C# and package.json', () => {

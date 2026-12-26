@@ -66,48 +66,51 @@ export function createFactoryBuilderVisuals(): FactoryBuilderVisuals {
     return m;
   };
 
-  // Shared geometries
-  const assemblerBoxGeo = trackGeo(new THREE.BoxGeometry(0.86, 0.82, 0.86));
-  const assemblerTopGeo = trackGeo(new THREE.BoxGeometry(0.56, 0.12, 0.56));
+  // Shared right-sized geometries
+  const assemblerBoxGeo = trackGeo(new THREE.BoxGeometry(0.86, 0.8, 0.86));
+  const assemblerVentGeo = trackGeo(new THREE.BoxGeometry(0.89, 0.08, 0.62));
+  const assemblerTopGeo = trackGeo(new THREE.BoxGeometry(0.62, 0.14, 0.62));
   const beltBaseGeo = trackGeo(new THREE.BoxGeometry(0.92, 0.14, 0.92));
+  const beltRailGeo = trackGeo(new THREE.BoxGeometry(0.08, 0.2, 0.94));
   const arrowGeo = trackGeo(createArrowGeometry());
-  const pylonBaseGeo = trackGeo(new THREE.CylinderGeometry(0.28, 0.34, 0.18, 12));
-  const pylonMastGeo = trackGeo(new THREE.CylinderGeometry(0.06, 0.08, 1.85, 10));
-  const pylonOrbGeo = trackGeo(new THREE.SphereGeometry(0.14, 12, 10));
-  const shadowGeo = trackGeo(new THREE.PlaneGeometry(0.98, 0.98));
+  const pylonBaseGeo = trackGeo(new THREE.CylinderGeometry(0.28, 0.36, 0.2, 8));
+  const pylonMastGeo = trackGeo(new THREE.CylinderGeometry(0.055, 0.085, 1.85, 8));
+  const pylonCollarGeo = trackGeo(new THREE.CylinderGeometry(0.16, 0.16, 0.07, 8));
+  const pylonOrbGeo = trackGeo(new THREE.SphereGeometry(0.14, 10, 8));
+  const shadowGeo = trackGeo(new THREE.PlaneGeometry(1.02, 1.02));
   shadowGeo.rotateX(-Math.PI / 2);
 
   const pylonRangeRadius = BUILD_ITEMS.find((b) => b.id === 'pylon')?.rangeRadius ?? 4.5;
-  const rangeRingGeo = trackGeo(new THREE.RingGeometry(pylonRangeRadius - 0.06, pylonRangeRadius, 48));
+  const rangeRingGeo = trackGeo(new THREE.RingGeometry(pylonRangeRadius - 0.07, pylonRangeRadius, 32));
   rangeRingGeo.rotateX(-Math.PI / 2);
 
-  // Shared materials for placed buildings
-  const steelMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.42, metalness: 0.72 }));
-  const blueMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.45, metalness: 0.3 }));
-  const beltMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.78, metalness: 0.18 }));
+  // Industrial titanium / slate / cyan / amber palette matching the proving ground
+  const steelMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x243140, roughness: 0.36, metalness: 0.82 }));
+  const titaniumMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.42, metalness: 0.38 }));
+  const beltMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.82, metalness: 0.18 }));
   const amberMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xf59e0b,
       emissive: 0xb45309,
-      emissiveIntensity: 0.35,
-      roughness: 0.35,
-      metalness: 0.2,
+      emissiveIntensity: 0.55,
+      roughness: 0.32,
+      metalness: 0.24,
     })
   );
-  const greenMat = trackMat(
+  const cyanMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x10b981,
-      emissive: 0x059669,
-      emissiveIntensity: 0.5,
-      roughness: 0.3,
-      metalness: 0.2,
+      color: 0x7dd3fc,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 1.05,
+      roughness: 0.25,
+      metalness: 0.15,
     })
   );
   const shadowMat = trackMat(
     new THREE.MeshBasicMaterial({
-      color: 0x0f172a,
+      color: 0x020617,
       transparent: true,
-      opacity: 0.22,
+      opacity: 0.42,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -115,22 +118,21 @@ export function createFactoryBuilderVisuals(): FactoryBuilderVisuals {
   );
   const rangeMat = trackMat(
     new THREE.MeshBasicMaterial({
-      color: 0x10b981,
+      color: 0x38bdf8,
       transparent: true,
-      opacity: 0.28,
+      opacity: 0.34,
       depthWrite: false,
-      side: THREE.DoubleSide,
     })
   );
 
-  // Ghost materials (green = valid, red = blocked)
+  // Ghost materials (cyan-emerald = valid, red = blocked)
   const ghostValidMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x10b981,
-      emissive: 0x059669,
-      emissiveIntensity: 0.35,
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.5,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.5,
       depthWrite: false,
     })
   );
@@ -138,7 +140,7 @@ export function createFactoryBuilderVisuals(): FactoryBuilderVisuals {
     new THREE.MeshStandardMaterial({
       color: 0xef4444,
       emissive: 0xb91c1c,
-      emissiveIntensity: 0.35,
+      emissiveIntensity: 0.5,
       transparent: true,
       opacity: 0.52,
       depthWrite: false,
@@ -146,11 +148,10 @@ export function createFactoryBuilderVisuals(): FactoryBuilderVisuals {
   );
   const ghostRangeMat = trackMat(
     new THREE.MeshBasicMaterial({
-      color: 0x10b981,
+      color: 0x38bdf8,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.46,
       depthWrite: false,
-      side: THREE.DoubleSide,
     })
   );
 
@@ -162,7 +163,7 @@ export function createFactoryBuilderVisuals(): FactoryBuilderVisuals {
     new THREE.LineBasicMaterial({
       color: 0xf59e0b,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.65,
       depthWrite: false,
     })
   );
@@ -170,13 +171,13 @@ export function createFactoryBuilderVisuals(): FactoryBuilderVisuals {
   localGrid.position.y = 0.025;
   overlayGroup.add(localGrid);
 
-  const snapDotGeo = trackGeo(new THREE.CircleGeometry(0.11, 16));
+  const snapDotGeo = trackGeo(new THREE.CircleGeometry(0.12, 12));
   snapDotGeo.rotateX(-Math.PI / 2);
   const snapDotMat = trackMat(
     new THREE.MeshBasicMaterial({
-      color: 0xf59e0b,
+      color: 0x38bdf8,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.92,
       depthWrite: false,
     })
   );
@@ -191,7 +192,7 @@ export function createFactoryBuilderVisuals(): FactoryBuilderVisuals {
 
   const ghostAssembler = new THREE.Group();
   const gaBody = new THREE.Mesh(assemblerBoxGeo, ghostValidMat);
-  gaBody.position.y = 0.41;
+  gaBody.position.y = 0.4;
   ghostAssembler.add(gaBody);
   const gaArrow = new THREE.Mesh(arrowGeo, ghostValidMat);
   gaArrow.position.set(0, 0.85, 0);
@@ -209,7 +210,7 @@ export function createFactoryBuilderVisuals(): FactoryBuilderVisuals {
 
   const ghostPylon = new THREE.Group();
   const gpBase = new THREE.Mesh(pylonBaseGeo, ghostValidMat);
-  gpBase.position.y = 0.09;
+  gpBase.position.y = 0.1;
   ghostPylon.add(gpBase);
   const gpMast = new THREE.Mesh(pylonMastGeo, ghostValidMat);
   gpMast.position.y = 1.02;
@@ -222,6 +223,7 @@ export function createFactoryBuilderVisuals(): FactoryBuilderVisuals {
   ghostPylon.add(gpRange);
   ghostGroup.add(ghostPylon);
 
+  const ghostMeshes: THREE.Mesh[] = [gaBody, gaArrow, gbBase, gbArrow, gpBase, gpMast, gpOrb];
   root.add(ghostGroup);
 
   // Pool of ghost conveyor belt tiles for Manhattan drag preview
@@ -250,6 +252,8 @@ export function createFactoryBuilderVisuals(): FactoryBuilderVisuals {
 
   const placedMap = new Map<string, THREE.Group>();
   const animatedArrows: THREE.Mesh[] = [];
+  let lastBuildingsRef: ReadonlyArray<PlacedBuilding> | null = null;
+  let lastGhostValid: boolean | null = null;
 
   function createBuildingMesh(b: PlacedBuilding): THREE.Group {
     const g = new THREE.Group();
@@ -261,14 +265,18 @@ export function createFactoryBuilderVisuals(): FactoryBuilderVisuals {
     g.add(dropShadow);
 
     if (b.kind === 'assembler') {
-      const body = new THREE.Mesh(assemblerBoxGeo, blueMat);
-      body.position.y = 0.41;
+      const body = new THREE.Mesh(assemblerBoxGeo, steelMat);
+      body.position.y = 0.4;
       body.castShadow = true;
       body.receiveShadow = true;
       g.add(body);
 
-      const cap = new THREE.Mesh(assemblerTopGeo, steelMat);
-      cap.position.y = 0.88;
+      const vent = new THREE.Mesh(assemblerVentGeo, cyanMat);
+      vent.position.y = 0.42;
+      g.add(vent);
+
+      const cap = new THREE.Mesh(assemblerTopGeo, titaniumMat);
+      cap.position.y = 0.87;
       cap.castShadow = true;
       g.add(cap);
 
@@ -279,9 +287,15 @@ export function createFactoryBuilderVisuals(): FactoryBuilderVisuals {
     } else if (b.kind === 'belt') {
       const base = new THREE.Mesh(beltBaseGeo, beltMat);
       base.position.y = 0.07;
-      base.castShadow = true;
       base.receiveShadow = true;
       g.add(base);
+
+      const railL = new THREE.Mesh(beltRailGeo, steelMat);
+      railL.position.set(-0.42, 0.1, 0);
+      g.add(railL);
+      const railR = new THREE.Mesh(beltRailGeo, steelMat);
+      railR.position.set(0.42, 0.1, 0);
+      g.add(railR);
 
       const arrow = new THREE.Mesh(arrowGeo, amberMat);
       arrow.position.y = 0.145;
@@ -290,16 +304,19 @@ export function createFactoryBuilderVisuals(): FactoryBuilderVisuals {
       animatedArrows.push(arrow);
     } else {
       const base = new THREE.Mesh(pylonBaseGeo, steelMat);
-      base.position.y = 0.09;
-      base.castShadow = true;
+      base.position.y = 0.1;
       g.add(base);
 
-      const mast = new THREE.Mesh(pylonMastGeo, steelMat);
+      const mast = new THREE.Mesh(pylonMastGeo, titaniumMat);
       mast.position.y = 1.02;
       mast.castShadow = true;
       g.add(mast);
 
-      const orb = new THREE.Mesh(pylonOrbGeo, greenMat);
+      const collar = new THREE.Mesh(pylonCollarGeo, amberMat);
+      collar.position.y = 1.72;
+      g.add(collar);
+
+      const orb = new THREE.Mesh(pylonOrbGeo, cyanMat);
       orb.position.y = 2.02;
       g.add(orb);
 
@@ -329,22 +346,27 @@ export function createFactoryBuilderVisuals(): FactoryBuilderVisuals {
       ghostGroup.position.set(x, 0, z);
       ghostGroup.rotation.y = rotationIndexToYawRad(rotationIndex);
 
-      const mat = valid ? ghostValidMat : ghostInvalidMat;
-      snapDotMat.color.setHex(valid ? 0x10b981 : 0xef4444);
-      ghostRangeMat.color.setHex(valid ? 0x10b981 : 0xef4444);
-
       ghostAssembler.visible = kind === 'assembler';
       ghostBelt.visible = kind === 'belt';
       ghostPylon.visible = kind === 'pylon';
 
-      for (const m of [gaBody, gaArrow, gbBase, gbArrow, gpBase, gpMast, gpOrb]) {
-        m.material = mat;
+      if (lastGhostValid !== valid) {
+        lastGhostValid = valid;
+        const mat = valid ? ghostValidMat : ghostInvalidMat;
+        snapDotMat.color.setHex(valid ? 0x38bdf8 : 0xef4444);
+        ghostRangeMat.color.setHex(valid ? 0x38bdf8 : 0xef4444);
+        for (let i = 0; i < ghostMeshes.length; i++) {
+          ghostMeshes[i].material = mat;
+        }
       }
     },
     syncBeltPreview(cells, validFlags, visible) {
       beltPreviewGroup.visible = visible;
       if (!visible) {
-        for (const t of beltPreviewPool) t.visible = false;
+        for (let i = 0; i < MAX_BELT_PREVIEW; i++) {
+          if (!beltPreviewPool[i].visible) continue;
+          beltPreviewPool[i].visible = false;
+        }
         return;
       }
       for (let i = 0; i < MAX_BELT_PREVIEW; i++) {
@@ -363,12 +385,14 @@ export function createFactoryBuilderVisuals(): FactoryBuilderVisuals {
       }
     },
     syncPlaced(buildings) {
+      if (buildings === lastBuildingsRef) return;
+      lastBuildingsRef = buildings;
+
       const aliveIds = new Set(buildings.map((b) => b.id));
       for (const [id, mesh] of placedMap.entries()) {
         if (!aliveIds.has(id)) {
           placedGroup.remove(mesh);
           placedMap.delete(id);
-          // Clean removed belt arrows from animation list
           mesh.traverse((child) => {
             if (child instanceof THREE.Mesh && child.userData.isBeltArrow) {
               const idx = animatedArrows.indexOf(child);
@@ -377,7 +401,8 @@ export function createFactoryBuilderVisuals(): FactoryBuilderVisuals {
           });
         }
       }
-      for (const b of buildings) {
+      for (let i = 0; i < buildings.length; i++) {
+        const b = buildings[i];
         if (!placedMap.has(b.id)) {
           const mesh = createBuildingMesh(b);
           placedGroup.add(mesh);
@@ -386,9 +411,10 @@ export function createFactoryBuilderVisuals(): FactoryBuilderVisuals {
       }
     },
     animate(elapsed) {
-      const pulse = ((elapsed * 1.4) % 1) * 0.16 - 0.08;
-      for (const arrow of animatedArrows) {
-        arrow.position.z = -pulse;
+      if (animatedArrows.length === 0) return;
+      const pulse = -(((elapsed * 1.4) % 1) * 0.16 - 0.08);
+      for (let i = 0; i < animatedArrows.length; i++) {
+        animatedArrows[i].position.z = pulse;
       }
     },
     dispose() {

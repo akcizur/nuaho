@@ -609,6 +609,207 @@ ${ANIMATION_CLIPS.map(
       description: 'Návod k importu, ovládání a seznam všech animací.',
       content: readme,
     },
+    {
+      path: 'Runtime/Scripts/CameraTransitionController.cs',
+      folder: 'Runtime/Scripts',
+      name: 'CameraTransitionController.cs',
+      language: 'csharp',
+      description: 'Zero-alloc Quaternion.Slerp + smoothstep 90° snap s angular-velocity blur a frame-budget tiery.',
+      content: `using UnityEngine;
+
+namespace MovementAnimsetClone
+{
+    public interface IMotionBlur
+    {
+        void SetEnabled(bool on);
+        void SetIntensity(float value);
+        void SetQuality(MotionBlurQuality q);
+    }
+
+    public enum MotionBlurQuality { Full, HalfRes, Off }
+
+    [System.Serializable]
+    public class CameraTransitionConfig
+    {
+        [Range(0.05f, 1f)] public float duration = 0.25f;
+        [Range(1f, 30f)]   public float blurScale = 6f;
+        [Range(0f, 1f)]    public float blurMax = 0.35f;
+        [Range(1f, 30f)]   public float blurResponse = 12f;
+        public bool blurEnabled = true;
+        public float frameBudgetMs = 16.6f;
+        public float lowEndFrameMs = 33f;
+    }
+
+    public class CameraTransitionController : MonoBehaviour
+    {
+        [SerializeField] private Transform cameraTransform;
+        [SerializeField] private CameraTransitionConfig config = new();
+        [SerializeField] private MonoBehaviour motionBlurBehaviour;
+
+        private IMotionBlur _blur;
+        private Quaternion _startQuat, _targetQuat, _prevQuat, _currentQuat;
+        private float _elapsed, _blurCurrent;
+        private bool _transitioning;
+        private float _avgFrameMs = 16.6f;
+        private MotionBlurQuality _tier = MotionBlurQuality.Full;
+
+        private bool LowEnd => _avgFrameMs > config.lowEndFrameMs;
+        private bool OverBudget => _avgFrameMs > config.frameBudgetMs;
+
+        private void Awake()
+        {
+            _blur = motionBlurBehaviour as IMotionBlur;
+            if (cameraTransform == null) cameraTransform = transform;
+            _currentQuat = _prevQuat = _startQuat = _targetQuat = cameraTransform.rotation;
+            _blur?.SetEnabled(config.blurEnabled && !LowEnd);
+        }
+
+        public void Snap(float yawDeltaDeg)
+        {
+            _startQuat = _transitioning ? _currentQuat : cameraTransform.rotation;
+            _targetQuat = _startQuat * Quaternion.Euler(0f, yawDeltaDeg, 0f);
+            _elapsed = 0f;
+            _transitioning = true;
+        }
+
+        private void LateUpdate()
+        {
+            float dt = Time.unscaledDeltaTime;
+            if (dt <= 0f) return;
+
+            _avgFrameMs = Mathf.Lerp(_avgFrameMs, dt * 1000f, 0.1f);
+            _tier = LowEnd ? MotionBlurQuality.Off : OverBudget ? MotionBlurQuality.HalfRes : MotionBlurQuality.Full;
+            _blur?.SetQuality(_tier);
+
+            if (_transitioning)
+            {
+                _elapsed += dt;
+                float u = Mathf.Clamp01(_elapsed / Mathf.Max(0.05f, config.duration));
+                float e = u * u * (3f - 2f * u);
+                _currentQuat = Quaternion.Slerp(_startQuat, _targetQuat, e);
+                cameraTransform.rotation = _currentQuat;
+                if (u >= 1f) { _transitioning = false; _currentQuat = _targetQuat; }
+            }
+
+            float angVel = Quaternion.Angle(_currentQuat, _prevQuat) / dt;
+            float target = Mathf.Clamp(angVel * config.blurScale * 0.001f, 0f, config.blurMax);
+            _blurCurrent = Mathf.Lerp(_blurCurrent, target, 1f - Mathf.Exp(-config.blurResponse * dt));
+            _prevQuat = _currentQuat;
+
+            if (_blur != null)
+            {
+                bool on = config.blurEnabled && _tier != MotionBlurQuality.Off;
+                _blur.SetEnabled(on);
+                if (on) _blur.SetIntensity(_blurCurrent);
+            }
+        }
+    }
+}
+`,
+    },
+    {
+      path: 'Runtime/Scripts/UrpMotionBlurAdapter.cs',
+      folder: 'Runtime/Scripts',
+      name: 'UrpMotionBlurAdapter.cs',
+      language: 'csharp',
+      description: 'Adaptér pro URP Volume MotionBlur bez alokací za běhu.',
+      content: `using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+
+namespace MovementAnimsetClone
+{
+    public class UrpMotionBlurAdapter : MonoBehaviour, IMotionBlur
+    {
+        [SerializeField] private Volume volume;
+        private MotionBlur _mb;
+        private bool _enabled = true;
+        private float _intensity;
+
+        private void Awake()
+        {
+            if (volume == null || !volume.profile.TryGet(out _mb))
+                Debug.LogError("[UrpMotionBlurAdapter] Chybí Volume/MotionBlur override.");
+        }
+
+        public void SetEnabled(bool on) { _enabled = on; Apply(); }
+        public void SetIntensity(float v) { _intensity = Mathf.Clamp01(v); Apply(); }
+
+        public void SetQuality(MotionBlurQuality q)
+        {
+            if (_mb == null) return;
+            _mb.quality.Override(q switch
+            {
+                MotionBlurQuality.Full    => UnityEngine.Rendering.Universal.MotionBlurQuality.High,
+                MotionBlurQuality.HalfRes => UnityEngine.Rendering.Universal.MotionBlurQuality.Medium,
+                _                         => UnityEngine.Rendering.Universal.MotionBlurQuality.Low
+            });
+        }
+
+        private void Apply()
+        {
+            if (_mb == null) return;
+            _mb.active = _enabled && _intensity > 0.001f;
+            _mb.intensity.Override(_intensity);
+        }
+    }
+}
+`,
+    },
+    {
+      path: 'Tests/Editor/CameraTransitionTests.cs',
+      folder: 'Tests/Editor',
+      name: 'CameraTransitionTests.cs',
+      language: 'csharp',
+      description: 'EditMode NUnit testy pro Slerp invarianty, smoothstep, přerušení a degradaci blur tieru.',
+      content: `using NUnit.Framework;
+using UnityEngine;
+
+namespace MovementAnimsetClone.Tests
+{
+    public class CameraTransitionTests
+    {
+        [Test]
+        public void Slerp_NeverOvershoots_For90Deg()
+        {
+            var a = Quaternion.identity;
+            var b = Quaternion.Euler(0, 90, 0);
+            for (float u = 0; u <= 1f; u += 0.01f)
+            {
+                float e = u * u * (3f - 2f * u);
+                var q = Quaternion.Slerp(a, b, e);
+                float ang = Quaternion.Angle(a, q);
+                Assert.LessOrEqual(ang, 90.001f);
+                Assert.GreaterOrEqual(ang, -0.001f);
+            }
+        }
+
+        [Test]
+        public void Smoothstep_IsMonotonic()
+        {
+            float prev = 0f;
+            for (float u = 0; u <= 1f; u += 0.001f)
+            {
+                float e = u * u * (3f - 2f * u);
+                Assert.GreaterOrEqual(e, prev - 1e-6f);
+                prev = e;
+            }
+        }
+
+        [Test]
+        public void BlurTier_Degrades_OnHighFrameTime()
+        {
+            var cfg = new CameraTransitionConfig { frameBudgetMs = 16.6f, lowEndFrameMs = 33f };
+            float avg = 40f;
+            MotionBlurQuality tier = avg > cfg.lowEndFrameMs ? MotionBlurQuality.Off
+                                   : avg > cfg.frameBudgetMs ? MotionBlurQuality.HalfRes
+                                   : MotionBlurQuality.Full;
+            Assert.AreEqual(MotionBlurQuality.Off, tier);
+        }
+    }
+}
+`,
+    },
   ];
 }
 

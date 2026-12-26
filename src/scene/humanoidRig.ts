@@ -28,10 +28,10 @@ export interface HumanoidRig {
 }
 
 /**
- * Athletic 7.5-head articulated humanoid mannequin inspired by Mixamo Y-Bot
- * and Unity Robot Kyle. Sculpted with tapered CapsuleGeometry & LatheGeometry
- * profiles, functional clavicles, brushed titanium ball joints, matte graphite
- * armor shells, and directional amber alignment accents.
+ * High-contrast pearl-titanium & carbon athletic 7.5-head humanoid prototype.
+ * Designed to pop cleanly against the twilight-slate industrial proving ground
+ * from all 4 isometric camera angles while sharing L/R limb geometries and using
+ * MeshStandardMaterial exclusively (zero physical-shader clearcoat overhead).
  *
  * Right-handed local convention: +X right, +Y up, -Z forward.
  * Foot sole rests exactly at y = 0.000m when hips.position.y === baseHipsY (0.96m).
@@ -52,50 +52,65 @@ export function createHumanoidRig(): HumanoidRig {
     return m;
   };
 
-  // PBR palette with clear roughness/metalness contrast between adjacent parts
-  const primaryMat = trackMat(
+  // Pearl-titanium outer armor shells (reads crisply against dark slate floor)
+  const armorMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x24303e, // Deep slate graphite shell
-      roughness: 0.68,
-      metalness: 0.14,
-    })
-  );
-  const secondaryMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x415166, // Satin cool slate plates
-      roughness: 0.54,
+      color: 0xe2e8f0,
+      roughness: 0.38,
       metalness: 0.24,
     })
   );
+  // Carbon graphite inner frame / tactical undersuit
+  const carbonMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.62,
+      metalness: 0.34,
+    })
+  );
+  // Brushed gunmetal mechanical joint bearings
   const jointMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xcbd5e1, // Brushed titanium joints
-      roughness: 0.24,
+      color: 0x94a3b8,
+      roughness: 0.22,
+      metalness: 0.9,
+    })
+  );
+  // High-vis amber tactical accents
+  const amberMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      roughness: 0.32,
+      metalness: 0.28,
+      emissive: 0xb45309,
+      emissiveIntensity: 0.42,
+    })
+  );
+  // Glossy dark visor bezel
+  const visorBezelMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x09111d,
+      roughness: 0.12,
       metalness: 0.88,
     })
   );
-  const accentMat = trackMat(
+  // Glowing cyan optical visor & dorsal telemetry spine
+  const opticCyanMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xd97706, // Studio amber directional alignment
-      roughness: 0.32,
-      metalness: 0.32,
-      emissive: 0x803f03,
-      emissiveIntensity: 0.24,
-    })
-  );
-  const visorMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      color: 0x0b1220,
-      roughness: 0.12,
-      metalness: 0.72,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.08,
+      color: 0x7dd3fc,
+      roughness: 0.2,
+      metalness: 0.1,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 1.35,
     })
   );
 
-  const cast = (mesh: THREE.Mesh) => {
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
+  // Only primary structural body segments cast/receive shadows (skips tiny accent strips)
+  const cast = (mesh: THREE.Mesh, shadow = true) => {
+    if (shadow) {
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+    }
     return mesh;
   };
 
@@ -107,20 +122,19 @@ export function createHumanoidRig(): HumanoidRig {
   hips.position.set(0, baseHipsY, 0);
   root.add(hips);
 
-  // Sculpted pelvis using beveled profile (rounded hips look organic like Y-Bot)
-  const pelvisGeo = trackGeo(new THREE.CapsuleGeometry(0.115, 0.12, 8, 16));
+  const pelvisGeo = trackGeo(new THREE.CapsuleGeometry(0.115, 0.12, 4, 10));
   pelvisGeo.rotateZ(Math.PI / 2);
-  const pelvis = cast(new THREE.Mesh(pelvisGeo, primaryMat));
+  const pelvis = cast(new THREE.Mesh(pelvisGeo, carbonMat));
   pelvis.scale.set(1.0, 0.86, 0.84);
   hips.add(pelvis);
 
-  const belt = cast(new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.145, 0.135, 0.048, 18)), secondaryMat));
+  const belt = cast(new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.145, 0.135, 0.05, 12)), armorMat), false);
   belt.position.set(0, 0.068, 0);
   belt.scale.set(1.08, 1, 0.76);
   hips.add(belt);
 
-  const beltFront = cast(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.068, 0.036, 0.025)), accentMat));
-  beltFront.position.set(0, 0.068, -0.112);
+  const beltFront = cast(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.072, 0.038, 0.028)), amberMat), false);
+  beltFront.position.set(0, 0.068, -0.114);
   hips.add(beltFront);
 
   // Spine (Lumbar)
@@ -129,12 +143,23 @@ export function createHumanoidRig(): HumanoidRig {
   spine.position.set(0, 0.1, 0);
   hips.add(spine);
 
-  const abdomen = cast(new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.125, 0.115, 0.17, 16)), secondaryMat));
+  const abdomen = cast(new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.124, 0.114, 0.172, 12)), carbonMat));
   abdomen.position.set(0, 0.085, 0);
   abdomen.scale.set(1.06, 1, 0.75);
   spine.add(abdomen);
 
-  // Ribcage / Chest (Sculpted athletic V-taper via LatheGeometry)
+  // Subtle ribbed side plates on abdomen
+  const abPlateGeo = trackGeo(new THREE.BoxGeometry(0.048, 0.1, 0.032));
+  const abPlateL = cast(new THREE.Mesh(abPlateGeo, armorMat), false);
+  abPlateL.position.set(-0.085, 0.095, -0.072);
+  abPlateL.rotation.y = 0.42;
+  spine.add(abPlateL);
+  const abPlateR = cast(new THREE.Mesh(abPlateGeo, armorMat), false);
+  abPlateR.position.set(0.085, 0.095, -0.072);
+  abPlateR.rotation.y = -0.42;
+  spine.add(abPlateR);
+
+  // Ribcage / Chest (athletic V-taper)
   const chest = new THREE.Group();
   chest.name = 'Chest';
   chest.position.set(0, 0.18, 0);
@@ -144,41 +169,45 @@ export function createHumanoidRig(): HumanoidRig {
     new THREE.Vector2(0.01, 0.0),
     new THREE.Vector2(0.122, 0.01),
     new THREE.Vector2(0.142, 0.09),
-    new THREE.Vector2(0.172, 0.21),
-    new THREE.Vector2(0.16, 0.285),
-    new THREE.Vector2(0.085, 0.305),
+    new THREE.Vector2(0.174, 0.21),
+    new THREE.Vector2(0.162, 0.285),
+    new THREE.Vector2(0.086, 0.305),
     new THREE.Vector2(0.01, 0.308),
   ];
-  const torsoLathe = trackGeo(new THREE.LatheGeometry(torsoPts, 20));
-  const torso = cast(new THREE.Mesh(torsoLathe, primaryMat));
-  torso.scale.set(1.16, 1.0, 0.68);
+  const torso = cast(new THREE.Mesh(trackGeo(new THREE.LatheGeometry(torsoPts, 14)), armorMat));
+  torso.scale.set(1.16, 1.0, 0.69);
   chest.add(torso);
 
-  // Sculpted pectoral armor plates (forward -Z)
-  const pecGeo = trackGeo(new THREE.BoxGeometry(0.14, 0.11, 0.048));
-  const pecL = cast(new THREE.Mesh(pecGeo, secondaryMat));
+  const pecGeo = trackGeo(new THREE.BoxGeometry(0.142, 0.112, 0.048));
+  const pecL = cast(new THREE.Mesh(pecGeo, carbonMat), false);
   pecL.position.set(-0.078, 0.205, -0.105);
   pecL.rotation.set(-0.12, 0.16, 0);
   chest.add(pecL);
 
-  const pecR = cast(new THREE.Mesh(pecGeo, secondaryMat));
+  const pecR = cast(new THREE.Mesh(pecGeo, carbonMat), false);
   pecR.position.set(0.078, 0.205, -0.105);
   pecR.rotation.set(-0.12, -0.16, 0);
   chest.add(pecR);
 
-  // Forward amber sternum line
-  const sternum = cast(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.032, 0.15, 0.022)), accentMat));
-  sternum.position.set(0, 0.175, -0.125);
+  const sternum = cast(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.032, 0.155, 0.024)), amberMat), false);
+  sternum.position.set(0, 0.175, -0.128);
   chest.add(sternum);
 
-  // Sleek spinal dorsal core on back (+Z)
-  const dorsalPack = cast(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.17, 0.22, 0.068)), secondaryMat));
-  dorsalPack.position.set(0, 0.165, 0.112);
+  const chestCore = cast(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.052, 0.022, 0.016)), opticCyanMat), false);
+  chestCore.position.set(0, 0.218, -0.136);
+  chest.add(chestCore);
+
+  const dorsalPack = cast(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.175, 0.225, 0.072)), carbonMat));
+  dorsalPack.position.set(0, 0.165, 0.114);
   chest.add(dorsalPack);
 
-  const spineFin = cast(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.036, 0.18, 0.025)), jointMat));
-  spineFin.position.set(0, 0.165, 0.148);
+  const spineFin = cast(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.036, 0.19, 0.024)), jointMat), false);
+  spineFin.position.set(0, 0.165, 0.149);
   chest.add(spineFin);
+
+  const spineLight = cast(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.014, 0.16, 0.014)), opticCyanMat), false);
+  spineLight.position.set(0, 0.165, 0.16);
+  chest.add(spineLight);
 
   // Neck & Head
   const neck = new THREE.Group();
@@ -186,7 +215,7 @@ export function createHumanoidRig(): HumanoidRig {
   neck.position.set(0, 0.305, 0);
   chest.add(neck);
 
-  const neckCyl = cast(new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.052, 0.068, 0.105, 14)), jointMat));
+  const neckCyl = cast(new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.052, 0.068, 0.105, 10)), jointMat), false);
   neckCyl.position.set(0, 0.045, 0);
   neck.add(neckCyl);
 
@@ -199,27 +228,35 @@ export function createHumanoidRig(): HumanoidRig {
     new THREE.Vector2(0.01, 0.0),
     new THREE.Vector2(0.068, 0.018),
     new THREE.Vector2(0.088, 0.07),
-    new THREE.Vector2(0.098, 0.135),
-    new THREE.Vector2(0.088, 0.195),
-    new THREE.Vector2(0.055, 0.228),
+    new THREE.Vector2(0.099, 0.135),
+    new THREE.Vector2(0.089, 0.195),
+    new THREE.Vector2(0.056, 0.228),
     new THREE.Vector2(0.01, 0.236),
   ];
-  const headMesh = cast(new THREE.Mesh(trackGeo(new THREE.LatheGeometry(craniumPts, 20)), primaryMat));
+  const headMesh = cast(new THREE.Mesh(trackGeo(new THREE.LatheGeometry(craniumPts, 14)), armorMat));
   headMesh.scale.set(0.95, 1.0, 1.08);
   head.add(headMesh);
 
-  // Curved visor wrap pointing cleanly forward (-Z)
-  const visor = cast(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.156, 0.058, 0.065)), visorMat));
+  const visor = cast(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.16, 0.06, 0.068)), visorBezelMat), false);
   visor.position.set(0, 0.125, -0.078);
   head.add(visor);
 
-  const visorStrip = cast(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.128, 0.014, 0.018)), accentMat));
-  visorStrip.position.set(0, 0.125, -0.112);
-  head.add(visorStrip);
+  const visorOptic = cast(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.134, 0.02, 0.018)), opticCyanMat), false);
+  visorOptic.position.set(0, 0.125, -0.112);
+  head.add(visorOptic);
 
-  const headCrest = cast(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.024, 0.026, 0.14)), jointMat));
-  headCrest.position.set(0, 0.225, 0.0);
+  const headCrest = cast(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.024, 0.026, 0.15)), carbonMat), false);
+  headCrest.position.set(0, 0.226, 0.005);
   head.add(headCrest);
+
+  const earPodGeo = trackGeo(new THREE.CylinderGeometry(0.022, 0.022, 0.02, 8));
+  earPodGeo.rotateZ(Math.PI / 2);
+  const earL = cast(new THREE.Mesh(earPodGeo, amberMat), false);
+  earL.position.set(-0.094, 0.122, -0.01);
+  head.add(earL);
+  const earR = cast(new THREE.Mesh(earPodGeo, amberMat), false);
+  earR.position.set(0.094, 0.122, -0.01);
+  head.add(earR);
 
   // Carry socket forward of chest (-Z) for Pick Up crate interaction
   const carrySocket = new THREE.Group();
@@ -227,7 +264,18 @@ export function createHumanoidRig(): HumanoidRig {
   carrySocket.position.set(0, 0.05, -0.44);
   chest.add(carrySocket);
 
-  // Functional Clavicles + Articulated Arms
+  // Shared Arm geometries (reused by both Left and Right arms)
+  const clavBarGeo = trackGeo(new THREE.CylinderGeometry(0.026, 0.026, 0.13, 8));
+  clavBarGeo.rotateZ(Math.PI / 2);
+  const deltoidBallGeo = trackGeo(new THREE.SphereGeometry(0.068, 10, 8));
+  const pauldronGeo = trackGeo(new THREE.SphereGeometry(0.08, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.56));
+  const upperArmGeo = trackGeo(new THREE.CapsuleGeometry(0.045, 0.205, 4, 8));
+  const elbowBallGeo = trackGeo(new THREE.SphereGeometry(0.043, 8, 6));
+  const forearmGeo = trackGeo(new THREE.CylinderGeometry(0.046, 0.036, 0.235, 8));
+  const wristGeo = trackGeo(new THREE.SphereGeometry(0.031, 8, 6));
+  const palmGeo = trackGeo(new THREE.BoxGeometry(0.066, 0.088, 0.04));
+  const knuckleGeo = trackGeo(new THREE.BoxGeometry(0.068, 0.022, 0.044));
+
   const buildArm = (side: -1 | 1) => {
     const label = side < 0 ? 'L' : 'R';
 
@@ -236,8 +284,7 @@ export function createHumanoidRig(): HumanoidRig {
     clavicle.position.set(side * 0.068, 0.265, 0);
     chest.add(clavicle);
 
-    const clavBar = cast(new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.026, 0.026, 0.13, 10)), jointMat));
-    clavBar.rotation.z = Math.PI / 2;
+    const clavBar = cast(new THREE.Mesh(clavBarGeo, jointMat), false);
     clavBar.position.set(side * 0.072, 0, 0);
     clavicle.add(clavBar);
 
@@ -246,15 +293,14 @@ export function createHumanoidRig(): HumanoidRig {
     shoulder.position.set(side * 0.148, -0.015, 0);
     clavicle.add(shoulder);
 
-    const deltoidBall = cast(new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.068, 14, 12)), jointMat));
-    shoulder.add(deltoidBall);
+    shoulder.add(cast(new THREE.Mesh(deltoidBallGeo, jointMat), false));
 
-    const pauldron = cast(new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.078, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55)), secondaryMat));
+    const pauldron = cast(new THREE.Mesh(pauldronGeo, armorMat), false);
     pauldron.position.set(side * 0.012, 0.012, 0);
     pauldron.rotation.z = -side * 0.45;
     shoulder.add(pauldron);
 
-    const upperArm = cast(new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.045, 0.205, 6, 12)), primaryMat));
+    const upperArm = cast(new THREE.Mesh(upperArmGeo, carbonMat));
     upperArm.position.set(0, -0.145, 0);
     shoulder.add(upperArm);
 
@@ -263,10 +309,9 @@ export function createHumanoidRig(): HumanoidRig {
     elbow.position.set(0, -0.285, 0);
     shoulder.add(elbow);
 
-    const elbowBall = cast(new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.043, 12, 10)), jointMat));
-    elbow.add(elbowBall);
+    elbow.add(cast(new THREE.Mesh(elbowBallGeo, jointMat), false));
 
-    const forearm = cast(new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.044, 0.036, 0.235, 12)), secondaryMat));
+    const forearm = cast(new THREE.Mesh(forearmGeo, armorMat));
     forearm.position.set(0, -0.128, 0);
     elbow.add(forearm);
 
@@ -275,14 +320,13 @@ export function createHumanoidRig(): HumanoidRig {
     hand.position.set(0, -0.255, 0);
     elbow.add(hand);
 
-    const wrist = cast(new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.031, 10, 8)), jointMat));
-    hand.add(wrist);
+    hand.add(cast(new THREE.Mesh(wristGeo, jointMat), false));
 
-    const palm = cast(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.066, 0.088, 0.04)), primaryMat));
+    const palm = cast(new THREE.Mesh(palmGeo, carbonMat), false);
     palm.position.set(0, -0.045, 0);
     hand.add(palm);
 
-    const knuckle = cast(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.068, 0.02, 0.044)), accentMat));
+    const knuckle = cast(new THREE.Mesh(knuckleGeo, amberMat), false);
     knuckle.position.set(0, -0.02, -0.004);
     hand.add(knuckle);
 
@@ -292,7 +336,27 @@ export function createHumanoidRig(): HumanoidRig {
   const leftArm = buildArm(-1);
   const rightArm = buildArm(1);
 
-  // Articulated Athletic Legs (exact total = 0.96m)
+  // Shared Leg geometries (reused by both Left and Right legs)
+  const hipBallGeo = trackGeo(new THREE.SphereGeometry(0.072, 10, 8));
+  const thighGeo = trackGeo(new THREE.CylinderGeometry(0.075, 0.056, 0.405, 10));
+  const kneeBallGeo = trackGeo(new THREE.SphereGeometry(0.054, 8, 6));
+  const patellaGeo = trackGeo(new THREE.BoxGeometry(0.08, 0.092, 0.038));
+  const calfPts = [
+    new THREE.Vector2(0.041, -0.425),
+    new THREE.Vector2(0.047, -0.32),
+    new THREE.Vector2(0.06, -0.17),
+    new THREE.Vector2(0.063, -0.09),
+    new THREE.Vector2(0.052, -0.025),
+    new THREE.Vector2(0.048, 0.0),
+  ];
+  const calfGeo = trackGeo(new THREE.LatheGeometry(calfPts, 10));
+  const shinStripGeo = trackGeo(new THREE.BoxGeometry(0.038, 0.175, 0.02));
+  const ankleBallGeo = trackGeo(new THREE.SphereGeometry(0.04, 8, 6));
+  const heelGeo = trackGeo(new THREE.BoxGeometry(0.096, 0.054, 0.11));
+  const toeGeo = trackGeo(new THREE.BoxGeometry(0.102, 0.044, 0.128));
+  const toeCapGeo = trackGeo(new THREE.BoxGeometry(0.098, 0.018, 0.024));
+  const soleGeo = trackGeo(new THREE.BoxGeometry(0.106, 0.016, 0.236));
+
   const buildLeg = (side: -1 | 1) => {
     const label = side < 0 ? 'L' : 'R';
     const hip = new THREE.Group();
@@ -300,11 +364,9 @@ export function createHumanoidRig(): HumanoidRig {
     hip.position.set(side * 0.115, -0.04, 0);
     hips.add(hip);
 
-    const hipBall = cast(new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.072, 14, 12)), jointMat));
-    hip.add(hipBall);
+    hip.add(cast(new THREE.Mesh(hipBallGeo, jointMat), false));
 
-    // Tapered thigh bridging hip ball to knee ball cleanly
-    const thigh = cast(new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.075, 0.056, 0.405, 14)), primaryMat));
+    const thigh = cast(new THREE.Mesh(thighGeo, armorMat));
     thigh.position.set(0, -0.218, 0);
     hip.add(thigh);
 
@@ -313,29 +375,18 @@ export function createHumanoidRig(): HumanoidRig {
     knee.position.set(0, -0.435, 0);
     hip.add(knee);
 
-    const kneeBall = cast(new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.054, 12, 10)), jointMat));
-    knee.add(kneeBall);
+    knee.add(cast(new THREE.Mesh(kneeBallGeo, jointMat), false));
 
-    // Kneecap pointing strictly forward (-Z) for crystal-clear bend inspection
-    const patella = cast(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.078, 0.09, 0.036)), secondaryMat));
-    patella.position.set(0, -0.005, -0.045);
+    const patella = cast(new THREE.Mesh(patellaGeo, carbonMat), false);
+    patella.position.set(0, -0.005, -0.046);
     knee.add(patella);
 
-    // Sculpted calf taper bridging knee ball to ankle ball seamlessly
-    const calfPts = [
-      new THREE.Vector2(0.041, -0.425),
-      new THREE.Vector2(0.046, -0.32),
-      new THREE.Vector2(0.059, -0.17),
-      new THREE.Vector2(0.062, -0.09),
-      new THREE.Vector2(0.052, -0.025),
-      new THREE.Vector2(0.048, 0.0),
-    ];
-    const calf = cast(new THREE.Mesh(trackGeo(new THREE.LatheGeometry(calfPts, 14)), secondaryMat));
+    const calf = cast(new THREE.Mesh(calfGeo, carbonMat));
     calf.scale.set(0.95, 1.0, 1.08);
     knee.add(calf);
 
-    const shinStrip = cast(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.04, 0.17, 0.02)), accentMat));
-    shinStrip.position.set(0, -0.18, -0.056);
+    const shinStrip = cast(new THREE.Mesh(shinStripGeo, amberMat), false);
+    shinStrip.position.set(0, -0.18, -0.057);
     knee.add(shinStrip);
 
     const foot = new THREE.Group();
@@ -343,23 +394,21 @@ export function createHumanoidRig(): HumanoidRig {
     foot.position.set(0, -0.425, 0);
     knee.add(foot);
 
-    const ankleBall = cast(new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.04, 10, 8)), jointMat));
-    foot.add(ankleBall);
+    foot.add(cast(new THREE.Mesh(ankleBallGeo, jointMat), false));
 
-    // Sculpted heel + forefoot boot pointing forward (-Z), sole bottom exactly at y = -0.060
-    const heel = cast(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.096, 0.054, 0.11)), primaryMat));
+    const heel = cast(new THREE.Mesh(heelGeo, armorMat));
     heel.position.set(0, -0.026, 0.012);
     foot.add(heel);
 
-    const toe = cast(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.102, 0.044, 0.128)), secondaryMat));
+    const toe = cast(new THREE.Mesh(toeGeo, carbonMat));
     toe.position.set(0, -0.032, -0.098);
     foot.add(toe);
 
-    const toeCap = cast(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.098, 0.018, 0.024)), accentMat));
+    const toeCap = cast(new THREE.Mesh(toeCapGeo, amberMat), false);
     toeCap.position.set(0, -0.03, -0.156);
     foot.add(toeCap);
 
-    const sole = cast(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.106, 0.016, 0.236)), jointMat));
+    const sole = cast(new THREE.Mesh(soleGeo, jointMat), false);
     sole.position.set(0, -0.052, -0.048);
     foot.add(sole);
 

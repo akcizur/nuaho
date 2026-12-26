@@ -1,8 +1,25 @@
-export type AppTab = 'scene' | 'animator' | 'catalog' | 'package' | 'checklist';
+import { DEFAULT_TRANSITION_CONFIG, type CameraTransitionConfig } from './cameraTransition';
+import type { IsoProjectionMode } from './isometricGrid';
 
 export type GameMode = 'title' | 'playing' | 'paused' | 'victory';
 
-export type StudioDrawer = 'none' | 'animator' | 'catalog' | 'package' | 'checklist';
+export type PlayMode = 'game' | 'build';
+
+export type StudioDrawer = 'none' | 'settings' | 'animator' | 'catalog' | 'package' | 'checklist';
+
+export interface StudioCameraSettings {
+  isoProjection: IsoProjectionMode;
+  transition: CameraTransitionConfig;
+  showGizmos: boolean;
+  timeScale: number;
+}
+
+export const DEFAULT_CAMERA_SETTINGS: StudioCameraSettings = {
+  isoProjection: 'true',
+  transition: DEFAULT_TRANSITION_CONFIG,
+  showGizmos: true,
+  timeScale: 1.0,
+};
 
 export type AnimationCategory = 'Lokomoce' | 'Terén' | 'Interakce' | 'Souboj';
 
@@ -21,8 +38,6 @@ export type AnimatorStateId =
   | 'HitReact'
   | 'Knockdown'
   | 'Death';
-
-export type CameraMode = 'follow' | 'orbit' | 'side';
 
 export interface MovementConfig {
   walkSpeed: number;

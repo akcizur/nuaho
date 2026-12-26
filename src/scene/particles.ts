@@ -14,8 +14,13 @@ interface ParticleSlot {
   gravity: number;
 }
 
-const POOL_SIZE = 72;
+const POOL_SIZE = 56;
 const _mat = new THREE.Matrix4();
+const _hiddenMat = new THREE.Matrix4().compose(
+  new THREE.Vector3(0, -10, 0),
+  new THREE.Quaternion(),
+  new THREE.Vector3(0, 0, 0)
+);
 const _pos = new THREE.Vector3();
 const _quat = new THREE.Quaternion();
 const _scale = new THREE.Vector3();
@@ -27,6 +32,7 @@ export class ParticlePool {
   private readonly material: THREE.MeshBasicMaterial;
   private readonly slots: ParticleSlot[] = [];
   private cursor = 0;
+  private activeCount = 0;
 
   constructor() {
     this.geometry = new THREE.IcosahedronGeometry(0.065, 0);
@@ -54,10 +60,7 @@ export class ParticlePool {
         size: 1,
         gravity: 4,
       });
-      _scale.set(0, 0, 0);
-      _pos.set(0, -10, 0);
-      _mat.compose(_pos, _quat, _scale);
-      this.mesh.setMatrixAt(i, _mat);
+      this.mesh.setMatrixAt(i, _hiddenMat);
       _color.setHex(0xe2e8f0);
       this.mesh.setColorAt(i, _color);
     }
@@ -81,6 +84,7 @@ export class ParticlePool {
       const idx = this.cursor;
       this.cursor = (this.cursor + 1) % POOL_SIZE;
       const slot = this.slots[idx];
+      if (!slot.active) this.activeCount += 1;
       const angle = Math.random() * Math.PI * 2;
       const spd = speed * (0.4 + Math.random() * 0.75);
       slot.active = true;
@@ -100,6 +104,7 @@ export class ParticlePool {
   }
 
   public update(dt: number): void {
+    if (this.activeCount === 0) return;
     let dirty = false;
     for (let i = 0; i < POOL_SIZE; i++) {
       const s = this.slots[i];
@@ -108,10 +113,8 @@ export class ParticlePool {
       s.age += dt;
       if (s.age >= s.life) {
         s.active = false;
-        _pos.set(0, -10, 0);
-        _scale.set(0, 0, 0);
-        _mat.compose(_pos, _quat, _scale);
-        this.mesh.setMatrixAt(i, _mat);
+        this.activeCount -= 1;
+        this.mesh.setMatrixAt(i, _hiddenMat);
         continue;
       }
       s.vy -= s.gravity * dt;
@@ -124,8 +127,7 @@ export class ParticlePool {
         s.vx *= 0.65;
         s.vz *= 0.65;
       }
-      const k = 1 - s.age / s.life;
-      const sc = s.size * k;
+      const sc = s.size * (1 - s.age / s.life);
       _pos.set(s.px, s.py, s.pz);
       _scale.set(sc, sc, sc);
       _mat.compose(_pos, _quat, _scale);

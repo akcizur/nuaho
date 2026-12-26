@@ -2,11 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
-  Bookmark,
   Check,
-  ChevronDown,
-  ChevronUp,
-  Hammer,
   Home,
   RotateCcw,
   RotateCw,
@@ -18,6 +14,8 @@ import type {
   InputSnapshot,
   LocomotionState,
   MovementConfig,
+  PlayMode,
+  StudioCameraSettings,
   StudioDrawer,
 } from '../core/types';
 import {
@@ -25,10 +23,8 @@ import {
   COURSE,
   getIsometricYawRadians,
   ISOMETRIC_ANGLES,
-  resetState,
   screenInputToWorld,
   stepLocomotion,
-  triggerClipPreview,
   triggerInteractable,
   wrapIsoAngleIndex,
 } from '../core/locomotion';
@@ -46,10 +42,13 @@ import {
   type BuildItemKind,
   type CameraBookmark,
   type GridCell,
-  type IsoProjectionMode,
   type PlacedBuilding,
   type RectObstacle,
 } from '../core/isometricGrid';
+import {
+  CameraTransitionEngine,
+  type MotionBlurQuality,
+} from '../core/cameraTransition';
 import { ANIMATION_CLIP_MAP } from '../core/catalog';
 import { buildDemoCourse } from './demoCourse';
 import { createFactoryBuilderVisuals } from './factoryBuilder';
@@ -61,13 +60,15 @@ import { proceduralAudio } from './audio';
 
 interface SandboxViewportProps {
   simRef: React.MutableRefObject<LocomotionState>;
-  config: MovementConfig;
   configRef: React.MutableRefObject<MovementConfig>;
-  onUpdateConfig: (patch: Partial<MovementConfig>) => void;
+  cameraSettings: StudioCameraSettings;
+  cameraSettingsRef: React.MutableRefObject<StudioCameraSettings>;
   hud: HudSnapshot;
   onHudUpdate: (snap: HudSnapshot) => void;
   gameMode: GameMode;
+  playMode: PlayMode;
   studioDrawer: StudioDrawer;
+  onBlurTierChange?: (tier: MotionBlurQuality) => void;
   onAllStationsCompleted: () => void;
   resetToken: number;
 }
@@ -141,28 +142,25 @@ function loadBookmarks(): Record<number, CameraBookmark> {
 
 export const SandboxViewport: React.FC<SandboxViewportProps> = ({
   simRef,
-  config,
   configRef,
-  onUpdateConfig,
+  cameraSettings,
+  cameraSettingsRef,
   hud,
   onHudUpdate,
   gameMode,
+  playMode,
   studioDrawer,
+  onBlurTierChange,
   onAllStationsCompleted,
   resetToken,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
-  const [dockOpen, setDockOpen] = useState(true);
-  const [dockTab, setDockTab] = useState<'actions' | 'settings' | 'camera'>('actions');
   const [isoAngleIndex, setIsoAngleIndex] = useState<0 | 1 | 2 | 3>(0);
-  const [isoProjection, setIsoProjection] = useState<IsoProjectionMode>('true');
   const [orthoSizeDisplay, setOrthoSizeDisplay] = useState<number>(ISO_ORTHO_SIZE_DEFAULT);
-  const [showGizmos, setShowGizmos] = useState(true);
-  const [timeScale, setTimeScale] = useState<number>(1.0);
   const [contextLost, setContextLost] = useState(false);
 
-  // Factory 2.5D build mode state
-  const [buildMode, setBuildMode] = useState(false);
+  // Factory 2.5D build mode state (active only when launched as playMode === 'build' from Main Menu)
+  const buildMode = playMode === 'build' && gameMode === 'playing' && studioDrawer === 'none';
   const [buildItem, setBuildItem] = useState<BuildItemKind>('assembler');
   const [buildRotation, setBuildRotation] = useState<0 | 1 | 2 | 3>(0);
   const [placedBuildings, setPlacedBuildings] = useState<PlacedBuilding[]>([]);
@@ -173,13 +171,13 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const isoAngleIndexRef = useRef<0 | 1 | 2 | 3>(isoAngleIndex);
-  const isoProjectionRef = useRef<IsoProjectionMode>(isoProjection);
   const targetOrthoSizeRef = useRef<number>(ISO_ORTHO_SIZE_DEFAULT);
   const panOffsetRef = useRef<GridCell>({ x: 0, z: 0 });
   const targetPanOffsetRef = useRef<GridCell>({ x: 0, z: 0 });
-  const showGizmosRef = useRef<boolean>(showGizmos);
-  const timeScaleRef = useRef<number>(timeScale);
+  const blurOverlayRef = useRef<HTMLDivElement | null>(null);
+  const lastBlurTierRef = useRef<MotionBlurQuality>('Full');
   const gameModeRef = useRef<GameMode>(gameMode);
+  const playModeRef = useRef<PlayMode>(playMode);
   const studioDrawerRef = useRef<StudioDrawer>(studioDrawer);
   const buildModeRef = useRef<boolean>(buildMode);
   const buildItemRef = useRef<BuildItemKind>(buildItem);
@@ -187,6 +185,7 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
   const placedBuildingsRef = useRef<PlacedBuilding[]>(placedBuildings);
   const nextBuildingIdRef = useRef<number>(1);
   const onHudUpdateRef = useRef(onHudUpdate);
+  const onBlurTierChangeRef = useRef(onBlurTierChange);
   const onAllCompletedRef = useRef(onAllStationsCompleted);
   const victoryFiredRef = useRef(false);
   const lastEventIdRef = useRef(0);
@@ -211,12 +210,14 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
     document.body.dataset.isoAngle = String(isoAngleIndex);
   }, [isoAngleIndex]);
   useEffect(() => {
-    isoProjectionRef.current = isoProjection;
-    document.body.dataset.isoProjection = isoProjection;
-  }, [isoProjection]);
+    document.body.dataset.isoProjection = cameraSettings.isoProjection;
+  }, [cameraSettings.isoProjection]);
   useEffect(() => {
     buildModeRef.current = buildMode;
     document.body.dataset.buildMode = buildMode ? 'true' : 'false';
+    if (!buildMode) {
+      setHoverCell(null);
+    }
   }, [buildMode]);
   useEffect(() => {
     buildItemRef.current = buildItem;
@@ -229,17 +230,16 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
     document.body.dataset.placedCount = String(placedBuildings.length);
   }, [placedBuildings]);
   useEffect(() => {
-    showGizmosRef.current = showGizmos;
-  }, [showGizmos]);
-  useEffect(() => {
-    timeScaleRef.current = timeScale;
-  }, [timeScale]);
-  useEffect(() => {
     gameModeRef.current = gameMode;
     if (gameMode === 'playing') {
       pressedKeysRef.current.clear();
     }
   }, [gameMode]);
+  useEffect(() => {
+    playModeRef.current = playMode;
+    pressedKeysRef.current.clear();
+    targetPanOffsetRef.current = { x: 0, z: 0 };
+  }, [playMode]);
   useEffect(() => {
     studioDrawerRef.current = studioDrawer;
     if (studioDrawer !== 'none') {
@@ -249,6 +249,9 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
   useEffect(() => {
     onHudUpdateRef.current = onHudUpdate;
   }, [onHudUpdate]);
+  useEffect(() => {
+    onBlurTierChangeRef.current = onBlurTierChange;
+  }, [onBlurTierChange]);
   useEffect(() => {
     onAllCompletedRef.current = onAllStationsCompleted;
   }, [onAllStationsCompleted]);
@@ -311,8 +314,8 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
       }
       if (studioDrawerRef.current !== 'none') return;
 
-      // Bookmarks: Ctrl+1..4 save, Alt+1..4 recall
-      if (e.ctrlKey && ['1', '2', '3', '4'].includes(e.key)) {
+      // Bookmarks: Ctrl+1..4 save only in Build mode; Alt+1..4 recall read-only
+      if (e.ctrlKey && buildModeRef.current && ['1', '2', '3', '4'].includes(e.key)) {
         e.preventDefault();
         handleSaveBookmark(Number(e.key) as 1 | 2 | 3 | 4);
         return;
@@ -338,11 +341,7 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
       }
       if (gameModeRef.current !== 'playing') return;
 
-      if (e.key === 'h' || e.key === 'H') {
-        setDockOpen((prev) => !prev);
-      } else if (e.key === 'b' || e.key === 'B') {
-        setBuildMode((prev) => !prev);
-      } else if ((e.key === 'r' || e.key === 'R') && buildModeRef.current) {
+      if ((e.key === 'r' || e.key === 'R') && buildModeRef.current) {
         e.preventDefault();
         setBuildRotation((prev) => wrapIsoAngleIndex(prev + 1));
       }
@@ -375,10 +374,14 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
       antialias: !isSoftwareGl,
       powerPreference: 'high-performance',
     });
+    const maxDpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, window.innerWidth < 900 ? 1.5 : 2);
+    let currentDpr = maxDpr;
+    let dprAdjustCooldown = 0;
+
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.96;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.toneMappingExposure = 1.12;
+    renderer.setPixelRatio(currentDpr);
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -398,27 +401,50 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
     renderer.domElement.addEventListener('webglcontextrestored', handleRestored);
 
     const scene = new THREE.Scene();
-    const bgHex = 0xc9d4df;
+    const bgHex = 0x141b24;
     scene.background = new THREE.Color(bgHex);
-    scene.fog = new THREE.Fog(bgHex, 28, 72);
+    scene.fog = new THREE.Fog(bgHex, 24, 64);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    const roomEnv = new RoomEnvironment();
+    const envTex = pmrem.fromScene(roomEnv, 0.04).texture;
     scene.environment = envTex;
+    roomEnv.dispose();
     pmrem.dispose();
 
     let currentOrthoSize = targetOrthoSizeRef.current;
-    let currentElevation = ISO_PROJECTIONS[isoProjectionRef.current].elevationRad;
+    let currentElevation = ISO_PROJECTIONS[cameraSettingsRef.current.isoProjection].elevationRad;
     let currentIsoYaw = getIsometricYawRadians(isoAngleIndexRef.current);
+    let lastSnappedIndex = isoAngleIndexRef.current;
+    let lastAppliedBlurPx = -1;
+    let lastEdgeOpacity = '';
+    let lastPromptsHidden = false;
+    const promptCache = new Map<string, { sx: number; sy: number; near: boolean; visible: boolean }>();
+    const datasetCache = {
+      blurTier: '',
+      blurIntensity: '',
+      avgFrameMs: '',
+      isoTransitioning: '',
+      snapCount: '',
+      orthoSize: '',
+    };
+    const setDatasetIfChanged = (key: keyof typeof datasetCache, val: string) => {
+      if (datasetCache[key] !== val) {
+        datasetCache[key] = val;
+        document.body.dataset[key] = val;
+      }
+    };
+    const transitionEngine = new CameraTransitionEngine(currentIsoYaw);
 
     const aspect = width / Math.max(1, height);
+    // Tighter near/far planes improve depth precision for isometric distance 32
     const camera = new THREE.OrthographicCamera(
       -currentOrthoSize * aspect,
       currentOrthoSize * aspect,
       currentOrthoSize,
       -currentOrthoSize,
-      0.1,
-      160
+      2,
+      96
     );
 
     const applyProjection = (size: number) => {
@@ -452,17 +478,17 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld(true);
 
-    // 3-point warm/cool daylight studio rig
-    const hemi = new THREE.HemisphereLight(0xf1f5f9, 0x8b9eb3, 0.9);
+    // 3-point twilight proving-ground rig (cool sky fill, warm golden key, crisp cyan rim)
+    const hemi = new THREE.HemisphereLight(0x7aa2d4, 0x1e293b, 0.9);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xfff1d6, 1.9);
+    const keyLight = new THREE.DirectionalLight(0xffdfb0, 2.25);
     keyLight.position.set(8, 15, 9);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.camera.near = 2;
-    keyLight.shadow.camera.far = 48;
-    const sd = 14;
+    keyLight.shadow.camera.far = 42;
+    const sd = 10;
     keyLight.shadow.camera.left = -sd;
     keyLight.shadow.camera.right = sd;
     keyLight.shadow.camera.top = sd;
@@ -470,8 +496,9 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
     keyLight.shadow.bias = -0.0005;
     keyLight.shadow.normalBias = 0.025;
     scene.add(keyLight);
+    scene.add(keyLight.target);
 
-    const rimLight = new THREE.DirectionalLight(0xcbe1ff, 0.68);
+    const rimLight = new THREE.DirectionalLight(0x5ec8f2, 1.15);
     rimLight.position.set(-9, 8, -10);
     scene.add(rimLight);
 
@@ -489,12 +516,12 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
     scene.add(particles.mesh);
 
     const shadowTex = createContactShadowTexture();
-    const contactShadowGeo = new THREE.CircleGeometry(0.62, 24);
+    const contactShadowGeo = new THREE.CircleGeometry(0.64, 16);
     const contactShadowMat = new THREE.MeshBasicMaterial({
       map: shadowTex,
       transparent: true,
       depthWrite: false,
-      opacity: 0.55,
+      opacity: 0.72,
     });
     const contactShadow = new THREE.Mesh(contactShadowGeo, contactShadowMat);
     contactShadow.rotation.x = -Math.PI / 2;
@@ -530,8 +557,6 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
     let isPanning = false;
     let panLastX = 0;
     let panLastY = 0;
-    let cursorClientX = width * 0.5;
-    let cursorClientY = height * 0.5;
     let hoverWorldX = 0;
     let hoverWorldZ = 0;
     let hasHoverWorld = false;
@@ -605,9 +630,6 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      cursorClientX = e.clientX;
-      cursorClientY = e.clientY;
-
       if (isPanning) {
         const dxPx = e.clientX - panLastX;
         const dyPx = e.clientY - panLastY;
@@ -694,7 +716,6 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
     };
 
     // Zoom-to-Cursor (orthographicSize 4..25)
-    let orthoReportAccum = 0;
     const onWheel = (e: WheelEvent) => {
       if (studioDrawerRef.current !== 'none') return;
       e.preventDefault();
@@ -718,7 +739,6 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
       }
       applyProjection(prevSize);
 
-      orthoReportAccum += 1;
       setOrthoSizeDisplay(Math.round(nextSize * 10) / 10);
     };
 
@@ -843,9 +863,10 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
       }
     }
 
-    function syncVisuals(dt: number) {
+    function syncVisuals(dt: number, camDt: number) {
       const s = simRef.current;
       const cfg = configRef.current;
+      const camCfg = cameraSettingsRef.current;
       const mode = gameModeRef.current;
 
       rig.root.position.set(s.x, s.y, s.z);
@@ -856,19 +877,19 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
       contactShadow.position.set(s.x, s.groundHeight + 0.018, s.z);
       const airScale = Math.max(0.4, 1 - (s.y - s.groundHeight) * 0.28);
       contactShadow.scale.set(airScale, airScale, 1);
-      contactShadowMat.opacity = 0.54 * airScale;
+      contactShadowMat.opacity = 0.72 * airScale;
 
       course.doorPivot.rotation.y = -s.doorOpenAmount * (Math.PI * 0.52);
       course.leverPivot.rotation.x = -0.55 + s.leverAngle * 1.1;
       course.dummyPivot.rotation.x = -s.dummyHitTilt;
       course.buttonCap.position.y = 1.08 - s.buttonPressedAmount * 0.045;
-      course.buttonMat.color.setHex(s.buttonPressedAmount > 0.5 ? 0x10b981 : 0xd97706);
-      course.buttonMat.emissive.setHex(s.buttonPressedAmount > 0.5 ? 0x065f46 : 0x92400e);
-      course.leverTipMat.color.setHex(s.leverAngle > 0.5 ? 0x10b981 : 0xd97706);
-
-      rig.root.updateMatrixWorld(true);
+      course.buttonMat.color.setHex(s.buttonPressedAmount > 0.5 ? 0x10b981 : 0xf59e0b);
+      course.buttonMat.emissive.setHex(s.buttonPressedAmount > 0.5 ? 0x059669 : 0xb45309);
+      course.leverTipMat.color.setHex(s.leverAngle > 0.5 ? 0x10b981 : 0xf59e0b);
+      course.leverTipMat.emissive.setHex(s.leverAngle > 0.5 ? 0x059669 : 0xb45309);
 
       if (s.cubePickedUp) {
+        rig.root.updateMatrixWorld(true);
         rig.carrySocket.getWorldPosition(_carryWorldPos);
         course.pickupCrate.position.lerp(_carryWorldPos, 1 - Math.exp(-16 * dt));
         course.pickupCrate.rotation.y = s.yaw;
@@ -877,7 +898,7 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
         course.pickupCrate.rotation.y = 0;
       }
 
-      const showG = showGizmosRef.current && mode !== 'title';
+      const showG = camCfg.showGizmos && mode !== 'title';
       gizmoGroup.visible = showG;
       if (showG) {
         sphereGizmo.position.set(s.x, s.y + 0.1 - cfg.rayLength, s.z);
@@ -926,21 +947,31 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
         factory.syncBeltPreview([], [], false);
       }
 
-      // Smooth 2.5D isometric camera damping (yaw, elevation, orthoSize, pan)
-      const targetYaw = getIsometricYawRadians(isoAngleIndexRef.current);
-      const targetElev = ISO_PROJECTIONS[isoProjectionRef.current].elevationRad;
-      currentElevation += (targetElev - currentElevation) * (1 - Math.exp(-8 * dt));
+      // Smooth 2.5D isometric camera damping + quaternion Slerp 90° snap transition (uses camDt so slow-mo never drags camera)
+      const desiredAngleIdx = isoAngleIndexRef.current;
+      const targetYaw = getIsometricYawRadians(desiredAngleIdx);
+      const targetElev = ISO_PROJECTIONS[camCfg.isoProjection].elevationRad;
+      currentElevation += (targetElev - currentElevation) * (1 - Math.exp(-8 * camDt));
 
-      const panDamp = 1 - Math.exp(-9 * dt);
+      if (desiredAngleIdx !== lastSnappedIndex) {
+        lastSnappedIndex = desiredAngleIdx;
+        transitionEngine.snapToYaw(targetYaw);
+      }
+
+      const transResult = transitionEngine.update(camDt, camCfg.transition);
+
+      const panDamp = 1 - Math.exp(-9 * camDt);
       panOffsetRef.current.x += (targetPanOffsetRef.current.x - panOffsetRef.current.x) * panDamp;
       panOffsetRef.current.z += (targetPanOffsetRef.current.z - panOffsetRef.current.z) * panDamp;
 
       if (mode === 'title') {
-        tourTime += dt * 0.25;
-        currentIsoYaw = dampAngleRad(currentIsoYaw, targetYaw + Math.sin(tourTime) * 0.14, 3.2, dt);
+        tourTime += camDt * 0.25;
+        currentIsoYaw = transitionEngine.transitioning
+          ? transResult.yawRad
+          : dampAngleRad(currentIsoYaw, transResult.yawRad + Math.sin(tourTime) * 0.14, 3.2, camDt);
         _desiredTarget.set(0.0, 0.9, -1.6);
       } else {
-        currentIsoYaw = dampAngleRad(currentIsoYaw, targetYaw, 8.5, dt);
+        currentIsoYaw = transResult.yawRad;
         _desiredTarget.set(
           s.x * 0.72 + panOffsetRef.current.x,
           s.y + 0.85,
@@ -948,15 +979,58 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
         );
       }
 
-      const targetDamp = 1 - Math.exp(-6.5 * dt);
+      // Adaptive DPR resolution scaling (protects frame rate on high-DPI / mobile GPUs)
+      if (!isSoftwareGl && dprAdjustCooldown <= 0) {
+        let goalDpr = currentDpr;
+        if (transitionEngine.avgFrameMs > 28 && currentDpr > 1.0) {
+          goalDpr = Math.max(1.0, Math.round((currentDpr - 0.25) * 4) / 4);
+        } else if (transitionEngine.avgFrameMs < 15.5 && currentDpr < maxDpr) {
+          goalDpr = Math.min(maxDpr, Math.round((currentDpr + 0.25) * 4) / 4);
+        }
+        if (goalDpr !== currentDpr) {
+          currentDpr = goalDpr;
+          renderer.setPixelRatio(currentDpr);
+          renderer.setSize(container?.clientWidth || width, container?.clientHeight || height, false);
+          dprAdjustCooldown = 1.5;
+        }
+      } else if (dprAdjustCooldown > 0) {
+        dprAdjustCooldown -= camDt;
+      }
+
+      // Budget-aware angular-velocity motion blur (zero per-frame React re-renders or redundant DOM writes)
+      const blurStrength = transResult.blurActive ? transResult.blurIntensity : 0;
+      const tierScale = transResult.tier === 'Full' ? 1.0 : transResult.tier === 'HalfRes' ? 0.5 : 0.0;
+      const blurPx = isSoftwareGl ? 0 : Math.round(blurStrength * 9.0 * tierScale * 10) / 10;
+      if (blurPx !== lastAppliedBlurPx) {
+        lastAppliedBlurPx = blurPx;
+        renderer.domElement.style.filter = blurPx > 0.05 ? `blur(${blurPx}px)` : '';
+      }
+      if (blurOverlayRef.current) {
+        const edgeOpacity = transResult.blurActive ? Math.min(0.65, blurStrength * 1.45 * tierScale).toFixed(2) : '0';
+        if (edgeOpacity !== lastEdgeOpacity) {
+          lastEdgeOpacity = edgeOpacity;
+          blurOverlayRef.current.style.opacity = edgeOpacity;
+        }
+      }
+      if (transResult.tier !== lastBlurTierRef.current) {
+        lastBlurTierRef.current = transResult.tier;
+        onBlurTierChangeRef.current?.(transResult.tier);
+      }
+      setDatasetIfChanged('blurTier', transResult.tier);
+      setDatasetIfChanged('blurIntensity', blurStrength.toFixed(2));
+      setDatasetIfChanged('avgFrameMs', transitionEngine.avgFrameMs.toFixed(0));
+      setDatasetIfChanged('isoTransitioning', transitionEngine.transitioning ? 'true' : 'false');
+      setDatasetIfChanged('snapCount', String(transitionEngine.snapCount));
+
+      const targetDamp = 1 - Math.exp(-6.5 * camDt);
       _currentTarget.lerp(_desiredTarget, targetDamp);
 
-      const nextOrtho = currentOrthoSize + (targetOrthoSizeRef.current - currentOrthoSize) * (1 - Math.exp(-10 * dt));
+      const nextOrtho = currentOrthoSize + (targetOrthoSizeRef.current - currentOrthoSize) * (1 - Math.exp(-10 * camDt));
       if (Math.abs(nextOrtho - currentOrthoSize) > 0.002) {
         currentOrthoSize = nextOrtho;
         applyProjection(currentOrthoSize);
       }
-      document.body.dataset.orthoSize = currentOrthoSize.toFixed(1);
+      setDatasetIfChanged('orthoSize', currentOrthoSize.toFixed(1));
 
       const cosE = Math.cos(currentElevation);
       const sinE = Math.sin(currentElevation);
@@ -973,11 +1047,20 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
         camera.position.y += Math.cos(s.elapsed * 37) * shake * 0.06;
       }
 
+      // Snap directional shadow camera target to 0.25m increments for crisp non-swimming shadows
+      if (keyLight.castShadow) {
+        const snapX = Math.round(_currentTarget.x * 4) * 0.25;
+        const snapZ = Math.round(_currentTarget.z * 4) * 0.25;
+        keyLight.target.position.set(snapX, 0, snapZ);
+        keyLight.position.set(snapX + 8, 15, snapZ + 9);
+      }
+
       camera.updateMatrixWorld(true);
       camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
 
-      // Occlusion fade: smoothly lower tall structure opacity to 30% when blocking the hero
-      for (const occ of course.occluders) {
+      // Occlusion fade: only flip material transparency/depthWrite on boundary crossing
+      for (let i = 0; i < course.occluders.length; i++) {
+        const occ = course.occluders[i];
         const blocking =
           mode !== 'title' &&
           isOccluderBlockingHero(
@@ -993,27 +1076,49 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
             occ.radius
           );
         const goal = blocking ? 0.3 : 1.0;
-        occ.opacity += (goal - occ.opacity) * (1 - Math.exp(-10 * dt));
+        if (Math.abs(goal - occ.opacity) < 0.004) {
+          if (occ.opacity === goal) continue;
+          occ.opacity = goal;
+        } else {
+          occ.opacity += (goal - occ.opacity) * (1 - Math.exp(-10 * camDt));
+        }
         const isFaded = occ.opacity < 0.985;
-        for (const mat of occ.materials) {
-          mat.transparent = isFaded;
+        for (let m = 0; m < occ.materials.length; m++) {
+          const mat = occ.materials[m];
+          if (mat.transparent !== isFaded) {
+            mat.transparent = isFaded;
+            mat.depthWrite = !isFaded;
+            mat.needsUpdate = true;
+          }
           mat.opacity = isFaded ? occ.opacity : 1.0;
-          mat.depthWrite = !isFaded;
         }
       }
 
-      // Project world-space (E) interaction buttons directly onto DOM refs
+      // Project world-space (E) interaction buttons with dirty-rect caching (eliminates idle DOM thrash)
       const hidePrompts = mode !== 'playing' || studioDrawerRef.current !== 'none' || buildModeRef.current;
+      if (hidePrompts) {
+        if (!lastPromptsHidden) {
+          lastPromptsHidden = true;
+          for (let i = 0; i < s.interactables.length; i++) {
+            const item = s.interactables[i];
+            const el = promptBtnRefs.current[item.id];
+            if (!el) continue;
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            const prev = promptCache.get(item.id);
+            if (prev) prev.visible = false;
+          }
+        }
+        return;
+      }
+      lastPromptsHidden = false;
+
       const cw = renderer.domElement.clientWidth || container?.clientWidth || 1280;
       const ch = renderer.domElement.clientHeight || container?.clientHeight || 720;
-      for (const item of s.interactables) {
+      for (let i = 0; i < s.interactables.length; i++) {
+        const item = s.interactables[i];
         const el = promptBtnRefs.current[item.id];
         if (!el) continue;
-        if (hidePrompts) {
-          el.style.opacity = '0';
-          el.style.pointerEvents = 'none';
-          continue;
-        }
         _projVec.set(item.x, item.y + item.anchorY, item.z);
         const distToCam = camera.position.distanceTo(_projVec);
         _projVec.project(camera);
@@ -1023,25 +1128,42 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
           _projVec.z <= 1 &&
           Math.abs(_projVec.x) <= 0.92 &&
           Math.abs(_projVec.y) <= 0.88;
+
+        let cached = promptCache.get(item.id);
+        if (!cached) {
+          cached = { sx: -9999, sy: -9999, near: false, visible: false };
+          promptCache.set(item.id, cached);
+        }
+
         if (!onScreen) {
-          el.style.opacity = '0';
-          el.style.pointerEvents = 'none';
+          if (cached.visible) {
+            cached.visible = false;
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+          }
           continue;
         }
         const sx = (_projVec.x * 0.5 + 0.5) * cw;
         const sy = (-_projVec.y * 0.5 + 0.5) * ch;
         const isNear = s.nearestInteractableId === item.id;
-        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
-        el.style.opacity = isNear ? '1' : '0.88';
-        el.style.pointerEvents = 'auto';
-        el.style.zIndex = isNear ? '16' : '11';
-        el.dataset.near = isNear ? 'true' : 'false';
+        if (
+          !cached.visible ||
+          Math.abs(sx - cached.sx) > 0.4 ||
+          Math.abs(sy - cached.sy) > 0.4
+        ) {
+          cached.sx = sx;
+          cached.sy = sy;
+          el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        }
+        if (!cached.visible || cached.near !== isNear) {
+          cached.visible = true;
+          cached.near = isNear;
+          el.style.opacity = isNear ? '1' : '0.88';
+          el.style.pointerEvents = 'auto';
+          el.style.zIndex = isNear ? '16' : '11';
+          el.dataset.near = isNear ? 'true' : 'false';
+        }
       }
-
-      // Silence unused var lint while keeping latest cursor tracked
-      void cursorClientX;
-      void cursorClientY;
-      void orthoReportAccum;
     }
 
     function tick() {
@@ -1049,15 +1171,15 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
       const now = performance.now();
       const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       const mode = gameModeRef.current;
-      const dt = mode === 'paused' ? 0 : rawDt * timeScaleRef.current;
+      const dt = mode === 'paused' ? 0 : rawDt * cameraSettingsRef.current.timeScale;
       lastTime = now;
 
       if (mode === 'title') {
         simRef.current.elapsed += rawDt;
         particles.update(rawDt);
-        syncVisuals(rawDt);
+        syncVisuals(rawDt, rawDt);
       } else if (mode === 'paused') {
-        syncVisuals(0.016);
+        syncVisuals(0.016, rawDt);
       } else {
         const allowInput = mode === 'playing' && studioDrawerRef.current === 'none';
         const screenX = allowInput
@@ -1118,7 +1240,7 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
 
         processEvents(simRef.current);
         particles.update(rawDt);
-        syncVisuals(dt || 0.016);
+        syncVisuals(dt || 0.016, rawDt);
 
         if (
           mode === 'playing' &&
@@ -1143,7 +1265,7 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
       else frameId = requestAnimationFrame(tick);
     }
 
-    syncVisuals(0.016);
+    syncVisuals(0.016, 0.016);
     onHudUpdateRef.current(buildHudSnapshot(simRef.current));
     renderer.render(scene, camera);
     if (isSoftwareGl) afterDraw(tick);
@@ -1182,31 +1304,11 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
       envTex.dispose();
       renderer.dispose();
     };
-  }, [simRef, configRef]);
-
-  const handleAction = (clipId: string) => {
-    proceduralAudio.unlock();
-    triggerClipPreview(simRef.current, clipId, configRef.current);
-    onHudUpdate(buildHudSnapshot(simRef.current));
-  };
+  }, [simRef, configRef, cameraSettingsRef]);
 
   const handleInteractStation = (itemId: string) => {
     proceduralAudio.unlock();
     triggerInteractable(simRef.current, itemId, configRef.current);
-    onHudUpdate(buildHudSnapshot(simRef.current));
-  };
-
-  const handleCrouchToggle = () => {
-    proceduralAudio.unlock();
-    pendingActionRef.current.crouch = true;
-  };
-
-  const handleReset = () => {
-    proceduralAudio.unlock();
-    victoryFiredRef.current = false;
-    lastEventIdRef.current = 0;
-    targetPanOffsetRef.current = { x: 0, z: 0 };
-    resetState(simRef.current);
     onHudUpdate(buildHudSnapshot(simRef.current));
   };
 
@@ -1215,8 +1317,20 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
   const showGameplayHud = gameMode === 'playing' && studioDrawer === 'none';
 
   return (
-    <div className="fixed inset-0 h-screen w-screen overflow-hidden bg-[#c9d4df]">
+    <div className="fixed inset-0 h-screen w-screen overflow-hidden bg-[#141b24]">
       <div ref={mountRef} className="h-full w-full" />
+
+      {/* Zero-GC directional speed vignette driven by angular velocity during Slerp camera snaps */}
+      <div
+        ref={blurOverlayRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-10"
+        style={{
+          opacity: 0,
+          background:
+            'linear-gradient(90deg, rgba(11,15,20,0.42) 0%, rgba(11,15,20,0) 18%, rgba(11,15,20,0) 82%, rgba(11,15,20,0.42) 100%)',
+        }}
+      />
 
       {contextLost && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/80 text-white">
@@ -1267,15 +1381,15 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
         })}
       </div>
 
-      {/* Top-Left Compact Gameplay Basic Info (White text on 65% Black bg) */}
+      {/* Top-Left Compact Gameplay Basic Info (White text on 65% Black bg, crisp amber accent rule) */}
       {showGameplayHud && (
         <div className="pointer-events-none absolute top-4 left-4 z-20 flex flex-col gap-2">
-          <div className="hud-surface min-w-[260px] max-w-[310px] rounded-xl px-4 py-3 shadow-lg">
+          <div className="hud-surface min-w-[266px] max-w-[316px] rounded-xl border-l-2 border-l-[#f59e0b] px-4 py-3 shadow-xl">
             <div className="flex items-baseline justify-between gap-4">
               <span className="font-display text-base font-bold tracking-tight text-white">
                 {buildMode ? 'Stavba gridu' : STATE_LABELS[hud.activeState] ?? hud.activeState}
               </span>
-              <span className="font-mono text-xs text-white/75 tabular-nums">
+              <span className="font-mono text-[11px] font-medium text-[#7dd3fc] tabular-nums">
                 {buildMode && hoverCell
                   ? `X:${hoverCell.x.toFixed(0)} Z:${hoverCell.z.toFixed(0)}`
                   : activeClipMeta
@@ -1284,29 +1398,37 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
               </span>
             </div>
 
-            <div className="mt-2 grid grid-cols-3 gap-x-3 text-xs font-mono tabular-nums">
+            <div className="mt-2.5 grid grid-cols-3 gap-x-3 text-xs font-mono tabular-nums">
               <div>
-                <div className="text-[10px] text-white/55">Speed</div>
+                <div className="text-[9px] font-semibold tracking-wider text-white/50 uppercase">Speed</div>
                 <div className="text-sm font-semibold text-white">{hud.speedParam.toFixed(2)}</div>
               </div>
               <div>
-                <div className="text-[10px] text-white/55">Size</div>
+                <div className="text-[9px] font-semibold tracking-wider text-white/50 uppercase">Size</div>
                 <div className="text-sm font-semibold text-white">{orthoSizeDisplay.toFixed(1)}</div>
               </div>
               <div>
-                <div className="text-[10px] text-white/55">Y</div>
+                <div className="text-[9px] font-semibold tracking-wider text-white/50 uppercase">Výška</div>
                 <div className="text-sm font-semibold text-white">{hud.elevation.toFixed(2)}m</div>
               </div>
             </div>
 
             <div className="mt-2.5 flex items-center gap-2 border-t border-white/15 pt-2 text-[11px] text-white/85">
+              <span
+                aria-hidden="true"
+                className={`h-2 w-2 rounded-full ${
+                  hud.isGrounded ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]' : 'bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.9)]'
+                }`}
+              />
               <span className={hud.isGrounded ? 'font-semibold text-emerald-300' : 'font-semibold text-amber-300'}>
                 {hud.isGrounded ? 'Na zemi' : 'Ve vzduchu'}
               </span>
-              <span aria-hidden="true" className="text-white/35">·</span>
+              <span aria-hidden="true" className="text-white/30">·</span>
               <span className="truncate">{hud.surfaceName}</span>
-              <span aria-hidden="true" className="text-white/35">·</span>
-              <span className="whitespace-nowrap">{ISO_PROJECTIONS[isoProjection].elevationDeg.toFixed(1)}°</span>
+              <span aria-hidden="true" className="text-white/30">·</span>
+              <span className="whitespace-nowrap font-mono text-white/75">
+                {ISO_PROJECTIONS[cameraSettings.isoProjection].elevationDeg.toFixed(1)}°
+              </span>
             </div>
 
             <div className="mt-2 flex items-center justify-between gap-3 text-[11px] text-white/80">
@@ -1318,7 +1440,7 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
                 {placedBuildings.length > 0 && (
                   <>
                     {' '}· Objekty{' '}
-                    <strong className="font-mono font-semibold text-emerald-300 tabular-nums">
+                    <strong className="font-mono font-semibold text-[#7dd3fc] tabular-nums">
                       {placedBuildings.length}
                     </strong>
                   </>
@@ -1326,7 +1448,7 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
               </span>
               <span className="font-mono tabular-nums text-white/70">{formatTime(hud.courseTimer)}</span>
             </div>
-            <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-white/15">
+            <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-white/15">
               <div
                 className="h-full origin-left bg-[#f59e0b] transition-transform duration-200"
                 style={{
@@ -1337,8 +1459,8 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
           </div>
 
           {hud.lastEventTag && (
-            <div className="hud-surface inline-flex w-fit items-center gap-2 rounded-lg px-3 py-1.5 text-xs shadow-md">
-              <span className="text-white/60">Event</span>
+            <div className="hud-surface inline-flex w-fit items-center gap-2 rounded-lg border-l-2 border-l-[#38bdf8] px-3 py-1.5 text-xs shadow-md">
+              <span className="font-mono text-[10px] tracking-wider text-white/55 uppercase">Event</span>
               <span className="font-mono font-medium text-white">{hud.lastEventTag}</span>
             </div>
           )}
@@ -1351,7 +1473,7 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
         </div>
       )}
 
-      {/* Always-visible 90° Isometric Camera Rotator + Build Toggle (top-right below utility bar) */}
+      {/* Non-editable 90° Isometric Camera Rotator + Home button (top-right below utility icons) */}
       {showGameplayHud && (
         <div className="pointer-events-none absolute top-[62px] right-4 z-20 flex flex-col items-end gap-1.5">
           <div className="pointer-events-auto flex items-center gap-1.5">
@@ -1367,25 +1489,6 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
               className="hud-surface inline-flex h-10 w-10 items-center justify-center rounded-lg text-white/90 shadow-lg transition-colors hover:bg-black/80 hover:text-white"
             >
               <Home className="h-4 w-4" />
-            </button>
-
-            <button
-              type="button"
-              tabIndex={-1}
-              data-testid="toggle-build-mode"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                setBuildMode((v) => !v);
-              }}
-              title="Režim stavby na mřížce (B)"
-              className={`inline-flex h-10 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold shadow-lg transition-colors whitespace-nowrap ${
-                buildMode
-                  ? 'border-[#f59e0b] bg-[#f59e0b] text-black'
-                  : 'hud-surface border-white/15 text-white hover:bg-black/80'
-              }`}
-            >
-              <Hammer className="h-3.5 w-3.5" />
-              <span>Stavba</span>
             </button>
 
             <div
@@ -1503,296 +1606,13 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
         </div>
       )}
 
-      {/* Collapsible Unified Bottom Control Dock */}
+      {/* Minimal Read-Only Control Hint Strip (NO editing controls or sliders in gameplay) */}
       {showGameplayHud && (
         <div className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex w-[min(1080px,95vw)] -translate-x-1/2 flex-col items-center">
-          <button
-            type="button"
-            tabIndex={-1}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              setDockOpen((v) => !v);
-            }}
-            className="hud-surface pointer-events-auto mb-1 inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-[11px] font-medium text-white transition-colors hover:bg-black/80"
-            aria-expanded={dockOpen}
-          >
-            {dockOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
-            <span>{dockOpen ? 'Skrýt panel (H)' : 'Zobrazit ovládání (H)'}</span>
-          </button>
-
-          {dockOpen && (
-            <div className="hud-surface pointer-events-auto w-full rounded-xl p-2.5 shadow-xl">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 pb-2">
-                <div className="flex items-center gap-1">
-                  {(
-                    [
-                      ['actions', 'Pohyb a klipy'],
-                      ['settings', 'Režim a fyzika'],
-                      ['camera', 'Kamera a gizma'],
-                    ] as const
-                  ).map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      tabIndex={-1}
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        setDockTab(id);
-                      }}
-                      className={`rounded-md px-3 py-1 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                        dockTab === id
-                          ? 'bg-[#f59e0b] text-black font-semibold'
-                          : 'text-white/80 hover:bg-white/12 hover:text-white'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="flex items-center gap-3 text-[11px] text-white/70">
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      handleReset();
-                    }}
-                    className="inline-flex items-center gap-1 rounded px-2 py-1 font-medium text-white/85 hover:bg-white/12 hover:text-white whitespace-nowrap shrink-0"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    Reset
-                  </button>
-                </div>
-              </div>
-
-              {dockTab === 'actions' && (
-                <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      handleCrouchToggle();
-                    }}
-                    className={`rounded-md border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                      hud.isCrouching
-                        ? 'border-[#f59e0b] bg-[#f59e0b] text-black font-semibold'
-                        : 'border-white/20 bg-white/10 text-white hover:bg-white/20'
-                    }`}
-                  >
-                    Podřep (C)
-                  </button>
-                  {[
-                    ['Skok (Space)', () => handleAction('jump_start')],
-                    ['Skluz', () => handleAction('slide')],
-                    ['Výšvih', () => handleAction('climb_ledge')],
-                    ['Tlačítko', () => handleAction('push_button')],
-                    ['Páka', () => handleAction('lever_pull')],
-                    ['Dveře', () => handleAction('open_door')],
-                    [hud.cubePickedUp ? 'Položit bednu' : 'Zvednout bednu', () => handleAction('pick_up')],
-                    ['Úder (F)', () => handleAction(simRef.current.attackVariant % 2 === 0 ? 'punch_l' : 'punch_r')],
-                    ['Zásah', () => handleAction('hit_react')],
-                    ['Sražení', () => handleAction('knockdown')],
-                    ['Smrt', () => handleAction('death')],
-                  ].map(([label, fn]) => (
-                    <button
-                      key={label as string}
-                      type="button"
-                      tabIndex={-1}
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        (fn as () => void)();
-                      }}
-                      className="rounded-md border border-white/20 bg-white/10 px-2.5 py-1.5 text-xs font-medium text-white whitespace-nowrap shrink-0 transition-colors hover:bg-white/20"
-                    >
-                      {label as string}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {dockTab === 'settings' && (
-                <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-4">
-                  <div className="flex flex-col gap-1">
-                    <span className="text-[11px] font-medium text-white/75">Režim pohybu</span>
-                    <div className="flex rounded-md border border-white/20 bg-white/10 p-0.5">
-                      <button
-                        type="button"
-                        onClick={() => onUpdateConfig({ applyRootMotion: true })}
-                        className={`flex-1 rounded py-1 text-[11px] font-medium whitespace-nowrap ${
-                          config.applyRootMotion ? 'bg-[#f59e0b] text-black font-semibold' : 'text-white/80'
-                        }`}
-                      >
-                        Root Motion
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onUpdateConfig({ applyRootMotion: false })}
-                        className={`flex-1 rounded py-1 text-[11px] font-medium whitespace-nowrap ${
-                          !config.applyRootMotion ? 'bg-[#f59e0b] text-black font-semibold' : 'text-white/80'
-                        }`}
-                      >
-                        In-Place
-                      </button>
-                    </div>
-                  </div>
-
-                  <label className="flex flex-col gap-1">
-                    <span className="flex justify-between text-[11px] text-white/75">
-                      <span>walkSpeed</span>
-                      <span className="font-mono tabular-nums text-white">{config.walkSpeed.toFixed(1)} m/s</span>
-                    </span>
-                    <input
-                      type="range"
-                      min={0.8}
-                      max={4.0}
-                      step={0.1}
-                      value={config.walkSpeed}
-                      onChange={(e) => onUpdateConfig({ walkSpeed: parseFloat(e.target.value) })}
-                      className="studio-slider"
-                    />
-                  </label>
-
-                  <label className="flex flex-col gap-1">
-                    <span className="flex justify-between text-[11px] text-white/75">
-                      <span>runSpeed</span>
-                      <span className="font-mono tabular-nums text-white">{config.runSpeed.toFixed(1)} m/s</span>
-                    </span>
-                    <input
-                      type="range"
-                      min={3.0}
-                      max={8.5}
-                      step={0.1}
-                      value={config.runSpeed}
-                      onChange={(e) => onUpdateConfig({ runSpeed: parseFloat(e.target.value) })}
-                      className="studio-slider"
-                    />
-                  </label>
-
-                  <label className="flex flex-col gap-1">
-                    <span className="flex justify-between text-[11px] text-white/75">
-                      <span>jumpHeight</span>
-                      <span className="font-mono tabular-nums text-white">{config.jumpHeight.toFixed(2)} m</span>
-                    </span>
-                    <input
-                      type="range"
-                      min={0.5}
-                      max={2.6}
-                      step={0.05}
-                      value={config.jumpHeight}
-                      onChange={(e) => onUpdateConfig({ jumpHeight: parseFloat(e.target.value) })}
-                      className="studio-slider"
-                    />
-                  </label>
-                </div>
-              )}
-
-              {dockTab === 'camera' && (
-                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {ISOMETRIC_ANGLES.map((angle) => (
-                      <button
-                        key={angle.index}
-                        type="button"
-                        tabIndex={-1}
-                        onClick={(e) => {
-                          e.currentTarget.blur();
-                          setIsoAngleIndex(angle.index as 0 | 1 | 2 | 3);
-                        }}
-                        className={`rounded-md border px-2.5 py-1 font-mono text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
-                          isoAngleIndex === angle.index
-                            ? 'border-[#f59e0b] bg-[#f59e0b] text-black font-semibold'
-                            : 'border-white/20 bg-white/10 text-white hover:bg-white/20'
-                        }`}
-                      >
-                        {angle.label} {angle.compass}
-                      </button>
-                    ))}
-
-                    <div className="flex rounded-md border border-white/20 bg-white/10 p-0.5" aria-label="Sklon projekce">
-                      {(['true', 'fake'] as const).map((mode) => (
-                        <button
-                          key={mode}
-                          type="button"
-                          tabIndex={-1}
-                          onClick={(e) => {
-                            e.currentTarget.blur();
-                            setIsoProjection(mode);
-                          }}
-                          className={`rounded px-2 py-1 font-mono text-[11px] font-medium whitespace-nowrap ${
-                            isoProjection === mode ? 'bg-[#f59e0b] text-black font-semibold' : 'text-white/80 hover:text-white'
-                          }`}
-                        >
-                          {mode === 'true' ? '35.3° True' : '30° Fake'}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="flex items-center gap-0.5 rounded-md border border-white/20 bg-white/10 p-0.5" aria-label="Záložky kamery">
-                      <Bookmark className="mx-1 h-3 w-3 text-white/55" />
-                      {([1, 2, 3, 4] as const).map((slot) => {
-                        const saved = Boolean(bookmarks[slot]);
-                        return (
-                          <button
-                            key={slot}
-                            type="button"
-                            tabIndex={-1}
-                            onClick={(e) => {
-                              e.currentTarget.blur();
-                              if (e.ctrlKey || e.shiftKey) handleSaveBookmark(slot);
-                              else handleRecallBookmark(slot);
-                            }}
-                            title={`Klik: načíst ${slot} (Alt+${slot}) · Ctrl+klik / Ctrl+${slot}: uložit`}
-                            className={`h-6 w-6 rounded font-mono text-[11px] font-semibold transition-colors ${
-                              saved ? 'bg-emerald-500/80 text-black' : 'text-white/70 hover:bg-white/15 hover:text-white'
-                            }`}
-                          >
-                            {slot}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div className="flex rounded-md border border-white/20 bg-white/10 p-0.5" aria-label="Rychlost animace">
-                      {[0.25, 0.5, 1.0].map((s) => (
-                        <button
-                          key={s}
-                          type="button"
-                          tabIndex={-1}
-                          onClick={(e) => {
-                            e.currentTarget.blur();
-                            setTimeScale(s);
-                          }}
-                          className={`rounded px-2 py-1 font-mono text-[11px] font-medium whitespace-nowrap ${
-                            timeScale === s ? 'bg-[#f59e0b] text-black font-semibold' : 'text-white/80 hover:text-white'
-                          }`}
-                        >
-                          {s}×
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-white whitespace-nowrap">
-                    <input
-                      type="checkbox"
-                      checked={showGizmos}
-                      onChange={(e) => setShowGizmos(e.target.checked)}
-                      className="h-4 w-4 rounded border-white/30 accent-[#f59e0b]"
-                    />
-                    Gizmo
-                  </label>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Compact single-line gameplay control hint on 65% black */}
-          <div className="hud-surface mt-1.5 hidden rounded-md px-3 py-1 text-center text-[11px] font-medium text-white shadow-md sm:block">
+          <div className="hud-surface rounded-md px-3.5 py-1.5 text-center text-[11px] font-medium text-white shadow-md">
             {buildMode
-              ? 'Klik postavit · Tah pásu L-trasa · Pravý smazat · R otočit 90° · Shift bez snapu · WASD pan · Kolečko zoom k myši · B zpět'
-              : 'WASD pohyb · Z/X kamera 90° · Kolečko zoom k myši · MMB/RMB pan · Dvojklik focus · Home reset · B stavba · Ctrl+1..4 záložka'}
+              ? 'Klik postavit · Tah pásu L-trasa · Pravý smazat · R otočit 90° · Shift bez snapu · WASD posun · Kolečko zoom · Ctrl+1..4 uložit · P menu'
+              : 'WASD pohyb · Shift běh · Space skok · C podřep · E interakce · F úder · Q kryt · Z/X kamera 90° · Kolečko zoom · Home reset · P menu'}
           </div>
         </div>
       )}

@@ -11,7 +11,7 @@
   body,
   #root {
     font-family: var(--font-sans);
-    background-color: #0b0f14;
+    background-color: #141b24;
     color: #ffffff;
     margin: 0;
     padding: 0;
@@ -33,11 +33,13 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Unified 65% black translucent game surface (zero backdrop-filter for fast WebGL) */
-.hud-surface {
-  background-color: rgba(0, 0, 0, 0.65);
-  color: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+@layer components {
+  /* Unified 65% black translucent game surface (zero backdrop-filter for fast WebGL) */
+  .hud-surface {
+    background-color: rgba(0, 0, 0, 0.65);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+  }
 }
 
 /* Subtle dark range sliders for white-on-black-65% HUD */

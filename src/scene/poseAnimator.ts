@@ -9,8 +9,8 @@ const HEEL_LOCAL_Z = 0.062;
 const TOE_LOCAL_Z = -0.158;
 const SOLE_LOCAL_Y = -0.06;
 
-function dampVal(cur: number, target: number, lambda: number, dt: number): number {
-  return cur + (target - cur) * (1 - Math.exp(-lambda * dt));
+function dampVal(cur: number, target: number, k: number): number {
+  return cur + (target - cur) * k;
 }
 
 function clamp(v: number, min: number, max: number): number {
@@ -180,7 +180,10 @@ export function updateHumanoidPose(rig: HumanoidRig, state: LocomotionState, dt:
         const kneeSwingMax = (1.02 + runBlend * 0.72 + (isStairs ? 0.3 : 0)) * amp; // -58° walk -> -100° run
         const kneeImpact = (0.18 + runBlend * 0.14) * amp;
         const bounceAmp = (0.042 + runBlend * 0.06) * amp;
-        const leanForward = -(0.08 + runBlend * 0.22 + (isStairs ? 0.09 : 0)) * amp * dirSign;
+        const isStairsDown = clip === 'stairs_down';
+        const leanForward = isStairsDown
+          ? 0.04 * amp
+          : -(0.08 + runBlend * 0.22 + (isStairs ? 0.09 : 0)) * amp * dirSign;
         const armSwingAmp = (0.42 + runBlend * 0.48) * amp;
         const baseElbow = 0.42 + runBlend * 1.05; // positive forward bend!
 
@@ -203,6 +206,8 @@ export function updateHumanoidPose(rig: HumanoidRig, state: LocomotionState, dt:
           targetPose.hipRZ = Math.max(-0.05, sinR * 0.32 * amp);
           targetPose.knLX = -Math.max(0.06, Math.max(0, cosL) * 0.55 * amp);
           targetPose.knRX = -Math.max(0.06, Math.max(0, cosR) * 0.55 * amp);
+          targetPose.ftLX = -(targetPose.hipLX + targetPose.knLX) * 0.7;
+          targetPose.ftRX = -(targetPose.hipRX + targetPose.knRX) * 0.7;
           targetPose.shLZ = -0.22;
           targetPose.shRZ = 0.22;
           targetPose.elLX = 0.55;
@@ -361,11 +366,11 @@ export function updateHumanoidPose(rig: HumanoidRig, state: LocomotionState, dt:
     }
 
     case 'ClimbLedge': {
-      // Overhead reach -> pull-up -> knee drive onto ledge
+      // Overhead reach -> pull-up -> knee drive onto ledge (world Y rises smoothly in locomotion.ts)
       const grab = Math.sin(Math.min(1, p * 1.2) * Math.PI);
       const lift = p;
-      targetPose.hipsY = rig.baseHipsY - 0.18 + lift * 0.56;
-      targetPose.spineRotX = -grab * 0.28;
+      targetPose.hipsY = rig.baseHipsY - grab * 0.14;
+      targetPose.spineRotX = -grab * 0.32;
       targetPose.headRotX = (1 - lift) * 0.32;
       targetPose.clavLZ = -0.22 * grab;
       targetPose.clavRZ = 0.22 * grab;
@@ -588,69 +593,53 @@ export function updateHumanoidPose(rig: HumanoidRig, state: LocomotionState, dt:
   targetPose.elLX = Math.max(0, targetPose.elLX);
   targetPose.elRX = Math.max(0, targetPose.elRX);
 
-  // Smooth exponential damping across joints
+  // Single Math.exp() damping factor computed once per frame (replaces 31 exp() calls)
   const lam = state.activeState === 'Attack' || state.activeState === 'HitReact' ? 24 : 15;
+  const k = 1 - Math.exp(-lam * dt);
   const prevRawHipsY = _rawHipsYMap.get(rig) ?? rig.baseHipsY;
-  const nextRawHipsY = dampVal(prevRawHipsY, targetPose.hipsY, lam, dt);
+  const nextRawHipsY = dampVal(prevRawHipsY, targetPose.hipsY, k);
   _rawHipsYMap.set(rig, nextRawHipsY);
 
   rig.hips.position.y = nextRawHipsY;
-  rig.hips.position.z = dampVal(rig.hips.position.z, targetPose.hipsZ, lam, dt);
-  rig.hips.rotation.x = dampVal(rig.hips.rotation.x, targetPose.hipsRotX, lam, dt);
-  rig.hips.rotation.y = dampVal(rig.hips.rotation.y, targetPose.hipsRotY, lam, dt);
-  rig.hips.rotation.z = dampVal(rig.hips.rotation.z, targetPose.hipsRotZ, lam, dt);
+  rig.hips.position.z = dampVal(rig.hips.position.z, targetPose.hipsZ, k);
+  rig.hips.rotation.x = dampVal(rig.hips.rotation.x, targetPose.hipsRotX, k);
+  rig.hips.rotation.y = dampVal(rig.hips.rotation.y, targetPose.hipsRotY, k);
+  rig.hips.rotation.z = dampVal(rig.hips.rotation.z, targetPose.hipsRotZ, k);
 
-  rig.spine.rotation.x = dampVal(rig.spine.rotation.x, targetPose.spineRotX, lam, dt);
-  rig.spine.rotation.y = dampVal(rig.spine.rotation.y, targetPose.spineRotY, lam, dt);
-  rig.chest.rotation.x = dampVal(rig.chest.rotation.x, targetPose.chestRotX, lam, dt);
-  rig.chest.rotation.y = dampVal(rig.chest.rotation.y, targetPose.chestRotY, lam, dt);
-  rig.head.rotation.x = dampVal(rig.head.rotation.x, targetPose.headRotX, lam, dt);
-  rig.head.rotation.y = dampVal(rig.head.rotation.y, targetPose.headRotY, lam, dt);
+  rig.spine.rotation.x = dampVal(rig.spine.rotation.x, targetPose.spineRotX, k);
+  rig.spine.rotation.y = dampVal(rig.spine.rotation.y, targetPose.spineRotY, k);
+  rig.chest.rotation.x = dampVal(rig.chest.rotation.x, targetPose.chestRotX, k);
+  rig.chest.rotation.y = dampVal(rig.chest.rotation.y, targetPose.chestRotY, k);
+  rig.head.rotation.x = dampVal(rig.head.rotation.x, targetPose.headRotX, k);
+  rig.head.rotation.y = dampVal(rig.head.rotation.y, targetPose.headRotY, k);
 
-  rig.clavicleL.rotation.z = dampVal(rig.clavicleL.rotation.z, targetPose.clavLZ, lam, dt);
-  rig.clavicleL.rotation.y = dampVal(rig.clavicleL.rotation.y, targetPose.clavLY, lam, dt);
-  rig.clavicleR.rotation.z = dampVal(rig.clavicleR.rotation.z, targetPose.clavRZ, lam, dt);
-  rig.clavicleR.rotation.y = dampVal(rig.clavicleR.rotation.y, targetPose.clavRY, lam, dt);
+  rig.clavicleL.rotation.z = dampVal(rig.clavicleL.rotation.z, targetPose.clavLZ, k);
+  rig.clavicleL.rotation.y = dampVal(rig.clavicleL.rotation.y, targetPose.clavLY, k);
+  rig.clavicleR.rotation.z = dampVal(rig.clavicleR.rotation.z, targetPose.clavRZ, k);
+  rig.clavicleR.rotation.y = dampVal(rig.clavicleR.rotation.y, targetPose.clavRY, k);
 
-  rig.shoulderL.rotation.x = dampVal(rig.shoulderL.rotation.x, targetPose.shLX, lam, dt);
-  rig.shoulderL.rotation.y = dampVal(rig.shoulderL.rotation.y, targetPose.shLY, lam, dt);
-  rig.shoulderL.rotation.z = dampVal(rig.shoulderL.rotation.z, targetPose.shLZ, lam, dt);
-  rig.elbowL.rotation.x = dampVal(rig.elbowL.rotation.x, targetPose.elLX, lam, dt);
+  rig.shoulderL.rotation.x = dampVal(rig.shoulderL.rotation.x, targetPose.shLX, k);
+  rig.shoulderL.rotation.y = dampVal(rig.shoulderL.rotation.y, targetPose.shLY, k);
+  rig.shoulderL.rotation.z = dampVal(rig.shoulderL.rotation.z, targetPose.shLZ, k);
+  rig.elbowL.rotation.x = dampVal(rig.elbowL.rotation.x, targetPose.elLX, k);
 
-  rig.shoulderR.rotation.x = dampVal(rig.shoulderR.rotation.x, targetPose.shRX, lam, dt);
-  rig.shoulderR.rotation.y = dampVal(rig.shoulderR.rotation.y, targetPose.shRY, lam, dt);
-  rig.shoulderR.rotation.z = dampVal(rig.shoulderR.rotation.z, targetPose.shRZ, lam, dt);
-  rig.elbowR.rotation.x = dampVal(rig.elbowR.rotation.x, targetPose.elRX, lam, dt);
+  rig.shoulderR.rotation.x = dampVal(rig.shoulderR.rotation.x, targetPose.shRX, k);
+  rig.shoulderR.rotation.y = dampVal(rig.shoulderR.rotation.y, targetPose.shRY, k);
+  rig.shoulderR.rotation.z = dampVal(rig.shoulderR.rotation.z, targetPose.shRZ, k);
+  rig.elbowR.rotation.x = dampVal(rig.elbowR.rotation.x, targetPose.elRX, k);
 
-  rig.hipL.rotation.x = dampVal(rig.hipL.rotation.x, targetPose.hipLX, lam, dt);
-  rig.hipL.rotation.z = dampVal(rig.hipL.rotation.z, targetPose.hipLZ, lam, dt);
-  rig.kneeL.rotation.x = dampVal(rig.kneeL.rotation.x, targetPose.knLX, lam, dt);
-  rig.footL.rotation.x = dampVal(rig.footL.rotation.x, targetPose.ftLX, lam, dt);
+  rig.hipL.rotation.x = dampVal(rig.hipL.rotation.x, targetPose.hipLX, k);
+  rig.hipL.rotation.z = dampVal(rig.hipL.rotation.z, targetPose.hipLZ, k);
+  rig.kneeL.rotation.x = dampVal(rig.kneeL.rotation.x, targetPose.knLX, k);
+  rig.footL.rotation.x = dampVal(rig.footL.rotation.x, targetPose.ftLX, k);
 
-  rig.hipR.rotation.x = dampVal(rig.hipR.rotation.x, targetPose.hipRX, lam, dt);
-  rig.hipR.rotation.z = dampVal(rig.hipR.rotation.z, targetPose.hipRZ, lam, dt);
-  rig.kneeR.rotation.x = dampVal(rig.kneeR.rotation.x, targetPose.knRX, lam, dt);
-  rig.footR.rotation.x = dampVal(rig.footR.rotation.x, targetPose.ftRX, lam, dt);
+  rig.hipR.rotation.x = dampVal(rig.hipR.rotation.x, targetPose.hipRX, k);
+  rig.hipR.rotation.z = dampVal(rig.hipR.rotation.z, targetPose.hipRZ, k);
+  rig.kneeR.rotation.x = dampVal(rig.kneeR.rotation.x, targetPose.knRX, k);
+  rig.footR.rotation.x = dampVal(rig.footR.rotation.x, targetPose.ftRX, k);
 
-  // Procedural FK foot-to-ground locking (eliminates floating & floor-sinking across all poses)
+  // Procedural FK foot-to-ground locking (only traverses skeleton matrix hierarchy when needed)
   if (state.isGrounded) {
-    rig.root.updateMatrixWorld(true);
-    const rootY = rig.root.position.y;
-    let lowestY = Infinity;
-
-    const sampleFoot = (foot: THREE.Group) => {
-      _solePt.set(0, SOLE_LOCAL_Y, HEEL_LOCAL_Z);
-      foot.localToWorld(_solePt);
-      if (_solePt.y - rootY < lowestY) lowestY = _solePt.y - rootY;
-
-      _solePt.set(0, SOLE_LOCAL_Y, TOE_LOCAL_Z);
-      foot.localToWorld(_solePt);
-      if (_solePt.y - rootY < lowestY) lowestY = _solePt.y - rootY;
-    };
-
-    sampleFoot(rig.footL);
-    sampleFoot(rig.footR);
-
     const floorLockState =
       state.activeState === 'Locomotion' ||
       state.activeState === 'CrouchBlend' ||
@@ -659,12 +648,34 @@ export function updateHumanoidPose(rig: HumanoidRig, state: LocomotionState, dt:
       state.activeState === 'Attack' ||
       state.activeState === 'Block' ||
       state.activeState === 'HitReact';
+    const slideLock = state.activeState === 'Slide';
 
-    if (floorLockState && Number.isFinite(lowestY)) {
-      rig.hips.position.y -= clamp(lowestY, -0.35, 0.35);
-    } else if (state.activeState === 'Slide' && lowestY < 0 && Number.isFinite(lowestY)) {
-      // Keep sliding feet from clipping underground without floating supine poses
-      rig.hips.position.y -= clamp(lowestY, -0.14, 0);
+    if (floorLockState || slideLock) {
+      rig.root.updateMatrixWorld(true);
+      const rootY = rig.root.position.y;
+      let lowestY = Infinity;
+
+      _solePt.set(0, SOLE_LOCAL_Y, HEEL_LOCAL_Z);
+      rig.footL.localToWorld(_solePt);
+      if (_solePt.y - rootY < lowestY) lowestY = _solePt.y - rootY;
+
+      _solePt.set(0, SOLE_LOCAL_Y, TOE_LOCAL_Z);
+      rig.footL.localToWorld(_solePt);
+      if (_solePt.y - rootY < lowestY) lowestY = _solePt.y - rootY;
+
+      _solePt.set(0, SOLE_LOCAL_Y, HEEL_LOCAL_Z);
+      rig.footR.localToWorld(_solePt);
+      if (_solePt.y - rootY < lowestY) lowestY = _solePt.y - rootY;
+
+      _solePt.set(0, SOLE_LOCAL_Y, TOE_LOCAL_Z);
+      rig.footR.localToWorld(_solePt);
+      if (_solePt.y - rootY < lowestY) lowestY = _solePt.y - rootY;
+
+      if (floorLockState && Number.isFinite(lowestY)) {
+        rig.hips.position.y -= clamp(lowestY, -0.35, 0.35);
+      } else if (slideLock && lowestY < 0 && Number.isFinite(lowestY)) {
+        rig.hips.position.y -= clamp(lowestY, -0.14, 0);
+      }
     }
   }
 }

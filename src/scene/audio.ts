@@ -120,6 +120,18 @@ class ProceduralAudio {
       this.playNoise(now, 310, 0.16, 0.14);
       return;
     }
+    if (tag === 'DoorLatch') {
+      this.playThump(now, 240, 0.045, 0.07);
+      return;
+    }
+    if (tag === 'BlockGuardUp') {
+      this.playNoise(now, 520, 0.07, 0.04);
+      return;
+    }
+    if (tag === 'SlideEnd') {
+      this.playNoise(now, 480, 0.1, 0.045);
+      return;
+    }
     if (tag === 'GetUpBalance') {
       this.playSweep(now, 140, 260, 0.14, 0.05, 'triangle');
     }
