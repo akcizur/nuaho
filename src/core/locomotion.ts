@@ -20,8 +20,8 @@ export const COURSE = {
   platform: { xMin: -5.2, xMax: 5.2, zMin: -9.0, zMax: -6.0, topY: 1.4 },
   // Stairs leading up to the raised platform (east side)
   stairs: { xMin: 2.8, xMax: 5.2, zMin: -6.0, zMax: -1.6, steps: 7, topY: 1.4 },
-  // Hinged door wall frame (east-center zone)
-  doorWall: { x: 6.5, z: -2.2, width: 3.0, openingHalfWidth: 0.78 },
+  // Hinged door wall frame (east-center zone — clear of stairs xMax=5.2)
+  doorWall: { x: 6.5, z: -2.2, width: 2.4, openingHalfWidth: 0.78 },
 } as const;
 
 export const ISOMETRIC_ANGLES = [
@@ -378,7 +378,10 @@ export function triggerClipPreview(
 
   if (clipId === 'jump_start') {
     state.vy = Math.sqrt(Math.max(0.1, config.jumpHeight) * -2 * config.gravity);
+    state.y = Math.max(state.y, state.groundHeight + 0.02);
     state.isGrounded = false;
+    state.coyoteTimer = 0;
+    state.jumpBufferTimer = 0;
     transitionToState(state, 'Jump', 'jump_start', 0.08);
     emitEvent(state, 'JumpTakeoff', 'Jump Start');
     return;
@@ -769,7 +772,7 @@ export function stepLocomotion(
         state.activeClipId = effectiveInZ > 0 ? 'stairs_up' : 'stairs_down';
       } else if (running) {
         state.activeClipId =
-          Math.abs(effectiveInZ) >= Math.abs(effectiveInX)
+          Math.abs(effectiveInZ) + 0.02 >= Math.abs(effectiveInX)
             ? effectiveInZ >= 0
               ? 'run_fwd'
               : 'run_back'
@@ -778,7 +781,7 @@ export function stepLocomotion(
               : 'run_right';
       } else {
         state.activeClipId =
-          Math.abs(effectiveInZ) >= Math.abs(effectiveInX)
+          Math.abs(effectiveInZ) + 0.02 >= Math.abs(effectiveInX)
             ? effectiveInZ >= 0
               ? 'walk_fwd'
               : 'walk_back'
@@ -791,8 +794,9 @@ export function stepLocomotion(
     }
   }
 
-  // Horizontal displacement: Root Motion adds subtle organic stride velocity oscillation
-  const strideCadence = state.isCrouching ? 1.1 : running ? 2.15 : 1.45;
+  // Horizontal displacement: stride cadence locked to real physical world speed so feet never skate
+  const strideLength = state.isCrouching ? 1.05 : running ? 2.65 : 1.45;
+  const strideCadence = moving ? targetWorldSpeed / strideLength : 0;
   const inWalkState = state.activeState === 'Locomotion' || state.activeState === 'CrouchBlend';
   if (moving && state.isGrounded && inWalkState) {
     state.cyclePhase = (state.cyclePhase + dt * strideCadence) % 1;
@@ -805,7 +809,7 @@ export function stepLocomotion(
   }
 
   const rootMotionFactor = config.applyRootMotion
-    ? 1.0 + Math.sin(state.cyclePhase * Math.PI * 2 * 2) * 0.14
+    ? 1.0 + Math.sin(state.cyclePhase * Math.PI * 2 * 2) * 0.1
     : 1.0;
 
   let desiredVx = moving ? effectiveInX * targetWorldSpeed * rootMotionFactor : 0;
@@ -818,8 +822,17 @@ export function stepLocomotion(
     desiredVz = -Math.cos(state.yaw) * 4.4 * slideDecay;
   }
 
-  state.vx = damp(state.vx, desiredVx, config.applyRootMotion ? 14 : 18, dt);
-  state.vz = damp(state.vz, desiredVz, config.applyRootMotion ? 14 : 18, dt);
+  // Carry horizontal momentum smoothly while airborne instead of halting abruptly in mid-air
+  const accelDamp =
+    !state.isGrounded && state.activeState !== 'Slide'
+      ? moving
+        ? 5.5
+        : 2.2
+      : config.applyRootMotion
+        ? 14
+        : 18;
+  state.vx = damp(state.vx, desiredVx, accelDamp, dt);
+  state.vz = damp(state.vz, desiredVz, accelDamp, dt);
 
   const deltaX = state.vx * dt;
   const deltaZ = state.vz * dt;
@@ -870,6 +883,7 @@ export function stepLocomotion(
       state.activeState === 'Slide');
   if (state.jumpBufferTimer > 0 && canJump) {
     state.vy = Math.sqrt(Math.max(0.1, config.jumpHeight) * -2 * config.gravity);
+    state.y = Math.max(state.y, state.groundHeight + 0.02);
     state.isGrounded = false;
     state.coyoteTimer = 0;
     state.jumpBufferTimer = 0;
@@ -879,7 +893,7 @@ export function stepLocomotion(
     state.isGrounded = heightAboveGround <= Math.max(0.08, config.rayLength * 0.4) && state.vy <= 0.1;
   }
 
-  // Gravity handling (paused while climbing a ledge)
+  // Gravity handling (skip ground snap while rising so steep stairs/ramps never cancel takeoff)
   if (state.activeState === 'ClimbLedge') {
     state.vy = 0;
   } else if (state.isGrounded && state.vy < 0) {
@@ -888,7 +902,7 @@ export function stepLocomotion(
   } else {
     state.vy += config.gravity * dt;
     state.y += state.vy * dt;
-    if (state.y <= state.groundHeight) {
+    if (state.vy <= 0.25 && state.y <= state.groundHeight) {
       state.y = state.groundHeight;
       if (!wasGrounded && state.vy < -3.0) {
         state.isGrounded = true;
@@ -902,9 +916,9 @@ export function stepLocomotion(
     }
   }
 
-  // Transition Jump -> Fall when airborne past takeoff
+  // Transition Jump -> Fall only after reaching true apex (descending) so full jump arc plays cleanly
   if (!state.isGrounded) {
-    if (state.activeState === 'Jump' && state.stateTime >= 0.24) {
+    if (state.activeState === 'Jump' && (state.vy <= -0.35 || state.stateTime >= 0.42)) {
       transitionToState(state, 'Fall', 'fall_loop', 0.1);
     } else if (state.activeState === 'Locomotion' || state.activeState === 'CrouchBlend') {
       transitionToState(state, 'Fall', 'fall_loop', 0.1);
@@ -924,6 +938,7 @@ export function buildHudSnapshot(state: LocomotionState): HudSnapshot {
     activeState: state.activeState,
     activeClipId: state.activeClipId,
     speedParam: state.speedParam,
+    worldSpeedMs: Math.hypot(state.vx, state.vz),
     directionParam: state.directionParam,
     moveX: state.moveXSmoothed,
     moveY: state.moveYSmoothed,

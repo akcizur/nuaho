@@ -275,68 +275,71 @@ export function updateHumanoidPose(rig: HumanoidRig, state: LocomotionState, dt:
     }
 
     case 'Jump': {
-      // Explosive upward leap drive (asymmetric knee drive)
-      const launch = Math.sin(p * Math.PI);
-      targetPose.hipsY = rig.baseHipsY - 0.06 + launch * 0.1;
-      targetPose.spineRotX = -0.18; // forward lean into leap
+      // Explosive upward leap drive: dynamic lead knee drive, trailing leg extension, sweeping arms
+      const launch = Math.sin(clamp(p / 0.85, 0, 1) * Math.PI * 0.85);
+      targetPose.hipsY = rig.baseHipsY - 0.04 + launch * 0.08;
+      targetPose.spineRotX = -0.16;
       targetPose.chestRotX = 0.08;
-      targetPose.clavLZ = -0.14;
-      targetPose.clavRZ = 0.14;
-      targetPose.shLX = 1.45 * launch + 0.65;
-      targetPose.shRX = 1.05 * launch + 0.55;
-      targetPose.shLZ = -0.2;
-      targetPose.shRZ = 0.2;
-      targetPose.elLX = 0.65;
-      targetPose.elRX = 0.72;
-      // Right knee driven high, left trailing extended
-      targetPose.hipLX = -0.26;
-      targetPose.knLX = -0.28;
-      targetPose.ftLX = -0.35; // toe pointed off ground
-      targetPose.hipRX = 0.78 * launch + 0.2;
-      targetPose.knRX = -1.25 * launch - 0.2;
-      targetPose.ftRX = -0.25;
+      targetPose.headRotX = 0.06;
+      targetPose.clavLZ = -0.16;
+      targetPose.clavRZ = 0.16;
+      targetPose.shLX = 1.65 * launch + 0.55;
+      targetPose.shRX = 1.25 * launch + 0.45;
+      targetPose.shLZ = -0.22;
+      targetPose.shRZ = 0.22;
+      targetPose.elLX = 0.72;
+      targetPose.elRX = 0.78;
+      // Right knee driven boldly upward, left leg extended back off toes
+      targetPose.hipLX = -0.28;
+      targetPose.knLX = -0.32;
+      targetPose.ftLX = -0.45;
+      targetPose.hipRX = 0.92 * launch + 0.28;
+      targetPose.knRX = -1.35 * launch - 0.28;
+      targetPose.ftRX = -0.28;
       break;
     }
 
     case 'Fall': {
-      const wave = Math.sin(t * 7.5) * 0.1;
+      // Dynamic airborne tuck preparing cleanly for landing
+      const wave = Math.sin(t * 7.5) * 0.09;
       targetPose.hipsY = rig.baseHipsY - 0.02;
-      targetPose.spineRotX = -0.12;
-      targetPose.headRotX = -0.16; // glance toward ground
+      targetPose.spineRotX = -0.14;
+      targetPose.headRotX = -0.14;
       targetPose.clavLZ = -0.12;
       targetPose.clavRZ = 0.12;
-      targetPose.shLX = 0.45 + wave;
-      targetPose.shLZ = -0.82; // outward balance
-      targetPose.elLX = 0.72;
-      targetPose.shRX = 0.45 - wave;
-      targetPose.shRZ = 0.82;
-      targetPose.elRX = 0.72;
-      targetPose.hipLX = 0.42;
-      targetPose.knLX = -0.78;
-      targetPose.hipRX = 0.18;
-      targetPose.knRX = -0.52;
-      targetPose.ftLX = -0.22;
-      targetPose.ftRX = -0.22;
+      targetPose.shLX = 0.52 + wave;
+      targetPose.shLZ = -0.78;
+      targetPose.elLX = 0.82;
+      targetPose.shRX = 0.52 - wave;
+      targetPose.shRZ = 0.78;
+      targetPose.elRX = 0.82;
+      targetPose.hipLX = 0.54;
+      targetPose.knLX = -0.92;
+      targetPose.hipRX = 0.24;
+      targetPose.knRX = -0.58;
+      targetPose.ftLX = -0.18;
+      targetPose.ftRX = -0.14;
       break;
     }
 
     case 'Land': {
+      // Grounded athletic squat absorbing downward impact cleanly
       const absorb = Math.sin(p * Math.PI);
-      targetPose.hipsY = rig.baseHipsY - absorb * 0.34;
-      targetPose.spineRotX = -absorb * 0.36; // fold chest forward over knees
-      targetPose.headRotX = absorb * 0.3;
-      targetPose.hipLX = absorb * 0.68;
-      targetPose.hipRX = absorb * 0.68;
-      targetPose.knLX = -absorb * 1.18;
-      targetPose.knRX = -absorb * 1.18;
-      targetPose.ftLX = absorb * 0.48;
-      targetPose.ftRX = absorb * 0.48;
-      targetPose.shLX = absorb * 0.48;
-      targetPose.shRX = absorb * 0.48;
-      targetPose.shLZ = -0.32;
-      targetPose.shRZ = 0.32;
-      targetPose.elLX = 0.65;
-      targetPose.elRX = 0.65;
+      targetPose.hipsY = rig.baseHipsY - absorb * 0.36;
+      targetPose.spineRotX = -absorb * 0.38;
+      targetPose.headRotX = absorb * 0.32;
+      targetPose.hipLX = absorb * 0.72;
+      targetPose.hipRX = absorb * 0.72;
+      targetPose.knLX = -absorb * 1.24;
+      targetPose.knRX = -absorb * 1.24;
+      targetPose.ftLX = absorb * 0.52;
+      targetPose.ftRX = absorb * 0.52;
+      targetPose.shLX = absorb * 0.56;
+      targetPose.shRX = absorb * 0.56;
+      targetPose.shLZ = -0.3;
+      targetPose.shRZ = 0.3;
+      targetPose.elLX = 0.72;
+      targetPose.elRX = 0.72;
       break;
     }
 

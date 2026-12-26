@@ -871,7 +871,6 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
 
       rig.root.position.set(s.x, s.y, s.z);
       rig.root.rotation.y = s.yaw;
-
       updateHumanoidPose(rig, s, dt);
 
       contactShadow.position.set(s.x, s.groundHeight + 0.018, s.z);
@@ -882,7 +881,7 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
       course.doorPivot.rotation.y = -s.doorOpenAmount * (Math.PI * 0.52);
       course.leverPivot.rotation.x = -0.55 + s.leverAngle * 1.1;
       course.dummyPivot.rotation.x = -s.dummyHitTilt;
-      course.buttonCap.position.y = 1.08 - s.buttonPressedAmount * 0.045;
+      course.buttonCap.position.y = 0.96 - s.buttonPressedAmount * 0.03;
       course.buttonMat.color.setHex(s.buttonPressedAmount > 0.5 ? 0x10b981 : 0xf59e0b);
       course.buttonMat.emissive.setHex(s.buttonPressedAmount > 0.5 ? 0x059669 : 0xb45309);
       course.leverTipMat.color.setHex(s.leverAngle > 0.5 ? 0x10b981 : 0xf59e0b);
@@ -1400,8 +1399,8 @@ export const SandboxViewport: React.FC<SandboxViewportProps> = ({
 
             <div className="mt-2.5 grid grid-cols-3 gap-x-3 text-xs font-mono tabular-nums">
               <div>
-                <div className="text-[9px] font-semibold tracking-wider text-white/50 uppercase">Speed</div>
-                <div className="text-sm font-semibold text-white">{hud.speedParam.toFixed(2)}</div>
+                <div className="text-[9px] font-semibold tracking-wider text-white/50 uppercase">Rychlost</div>
+                <div className="text-sm font-semibold text-white">{hud.worldSpeedMs.toFixed(1)} m/s</div>
               </div>
               <div>
                 <div className="text-[9px] font-semibold tracking-wider text-white/50 uppercase">Size</div>

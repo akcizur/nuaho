@@ -41,7 +41,7 @@ import {
   type StudioDrawer,
 } from './core/types';
 
-const CONFIG_KEY = 'maclone_config_v1';
+const CONFIG_KEY = 'maclone_config_v2';
 const CAMERA_SETTINGS_KEY = 'maclone_cam_settings_v1';
 const CHECKLIST_KEY = 'maclone_checklist_v1';
 

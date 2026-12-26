@@ -59,9 +59,9 @@ export interface MovementConfig {
 }
 
 export const DEFAULT_CONFIG: MovementConfig = {
-  walkSpeed: 2.0,
-  runSpeed: 5.0,
-  crouchSpeed: 1.2,
+  walkSpeed: 1.45,
+  runSpeed: 4.8,
+  crouchSpeed: 0.85,
   rotationSpeed: 12.0,
   gravity: -20.0,
   jumpHeight: 1.2,
@@ -214,6 +214,7 @@ export interface HudSnapshot {
   activeState: AnimatorStateId;
   activeClipId: string | null;
   speedParam: number;
+  worldSpeedMs: number;
   directionParam: number;
   moveX: number;
   moveY: number;
